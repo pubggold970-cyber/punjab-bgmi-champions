@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#08111f">
+<title>Punjab BGMI Champions | AI Bot Test</title>
+<style>
+:root{color-scheme:dark;--bg:#08111f;--panel:#111f33;--line:#2a3b55;--gold:#f4c15d;--muted:#aebbd0}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#132944,#08111f 55%);color:#f7f9fc;font:15px system-ui,Arial,sans-serif}
+main{max-width:760px;margin:auto;padding:20px 14px 42px}.hero{text-align:center;padding:18px 6px}.eyebrow{color:var(--gold);letter-spacing:2px;font-size:11px;font-weight:800}.hero h1{font-size:clamp(27px,7vw,42px);margin:9px 0}.hero p{color:var(--muted);margin:5px 0}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:15px;margin:13px 0}.panel h2{font-size:17px;margin:0 0 12px}.note{font-size:13px;line-height:1.55;color:var(--muted)}.warning{border-left:3px solid var(--gold);padding-left:11px}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}button{border:0;border-radius:10px;padding:12px 15px;font-weight:800;background:var(--gold);color:#17130a;cursor:pointer}button.secondary{background:#243954;color:#f4f7fb;border:1px solid #405675}button:disabled{opacity:.45;cursor:not-allowed}video{width:100%;max-height:55vh;background:#02060c;border-radius:12px;object-fit:contain}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#07101d;border:1px solid var(--line);padding:12px;border-radius:10px;min-height:80px;color:#e6edf8;font-size:13px}.status{font-size:13px;color:var(--gold);margin-top:9px}.small{font-size:12px;color:var(--muted)}a{color:var(--gold)}
+</style>
+</head>
+<body><main>
+<header class="hero"><div class="eyebrow">PUNJAB ESPORTS · EXPERIMENTAL TOOL</div><h1>PUNJAB BGMI<br><span style="color:var(--gold)">AI LIVE BOT</span></h1><p>Spectator Screen Reader · Camera + OCR Test</p></header>
+<section class="panel">
+<h2>1. Connect to the Spectator Screen</h2>
+<p class="note">Keep this page open on the second phone. Point its camera at the first phone showing the BGMI Spectator View. Keep the Kill Feed clear and readable.</p>
+<video id="video" autoplay muted playsinline></video>
+<div class="actions"><button id="start">Start camera</button><button id="stop" class="secondary" disabled>Stop camera</button></div>
+<div id="cameraStatus" class="status">Camera not started.</div>
+</section>
+<section class="panel">
+<h2>2. Read visible text</h2>
+<p class="note">Press Scan to test whether the phone can read the visible Kill Feed. This first build only extracts text; it does not yet confirm team kills or write scores to the public leaderboard.</p>
+<div class="actions"><button id="scan" disabled>Scan screen now</button><button id="clear" class="secondary">Clear result</button></div>
+<div id="scanStatus" class="status">Waiting for camera.</div>
+<pre id="output">OCR result will appear here.</pre>
+<div class="small">OCR engine: Tesseract.js 5.1.1 · Processing happens in this browser session.</div>
+</section>
+<section class="panel">
+<h2>3. Next development step</h2>
+<p class="note">After checking real BGMI screenshots, we will build the event parser: identify killer/victim team names, avoid duplicate kills, count remaining teams, and detect final placements. Only verified events should update tournament scores.</p>
+<p class="note warning">Accuracy is not guaranteed. Screen glare, small text, effects, stream compression and unfamiliar player names can cause OCR errors. This test does not access BGMI game memory, bypass anti-cheat, or use an unofficial game API.</p>
+</section>
+<footer class="small" style="text-align:center;margin-top:20px">Punjab BGMI Champions · AI Bot prototype · Test mode only</footer>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const video=document.getElementById('video'),start=document.getElementById('start'),stop=document.getElementById('stop'),scan=document.getElementById('scan'),clear=document.getElementById('clear'),cameraStatus=document.getElementById('cameraStatus'),scanStatus=document.getElementById('scanStatus'),output=document.getElementById('output');
+let stream=null,worker=null,busy=false;
+start.addEventListener('click',async()=>{
+ try{
+  cameraStatus.textContent='Requesting camera permission…';
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+  video.srcObject=stream;await video.play();scan.disabled=false;stop.disabled=false;start.disabled=true;
+  cameraStatus.textContent='Camera connected. Point it at the BGMI Spectator screen.';
+ }catch(e){cameraStatus.textContent='Camera error: '+e.message+' · Allow camera permission and use HTTPS.';}
+});
+stop.addEventListener('click',()=>{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;scan.disabled=true;stop.disabled=true;start.disabled=false;cameraStatus.textContent='Camera stopped.';});
+scan.addEventListener('click',async()=>{
+ if(!stream||busy)return;busy=true;scan.disabled=true;scanStatus.textContent='Preparing OCR…';
+ try{
+  const canvas=document.createElement('canvas');canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+  const ctx=canvas.getContext('2d');ctx.drawImage(video,0,0,canvas.width,canvas.height);
+  if(!worker){worker=await Tesseract.createWorker('eng');}
+  scanStatus.textContent='Reading visible screen…';
+  const result=await worker.recognize(canvas);
+  output.textContent=(result.data.text||'No readable text found.').trim();
+  scanStatus.textContent='Scan complete. Check whether the Kill Feed text is readable.';
+ }catch(e){scanStatus.textContent='OCR error: '+e.message;}
+ finally{busy=false;scan.disabled=false;}
+});
+clear.addEventListener('click',()=>{output.textContent='OCR result will appear here.';scanStatus.textContent='Result cleared.';});
+window.addEventListener('pagehide',()=>{if(stream)stream.getTracks().forEach(t=>t.stop());if(worker)worker.terminate();});
+</script></body></html>
