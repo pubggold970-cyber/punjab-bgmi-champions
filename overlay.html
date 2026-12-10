@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Punjab BGMI Champions — Stream Overlay</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;background:transparent;color:#fff;font-family:Arial,system-ui,sans-serif}
+.panel{width:100%;background:rgba(7,13,24,.94);border:2px solid #e4ad3d;border-radius:12px;overflow:hidden;box-shadow:0 6px 24px #0008}
+.head{padding:11px 12px;background:linear-gradient(90deg,#172943,#101a2c);border-bottom:1px solid #876323}
+.kicker{font-size:10px;letter-spacing:2px;color:#f3bd4d;font-weight:800}.title{font-size:19px;font-weight:900;margin-top:3px}.sub{font-size:10px;color:#b7c2d2;margin-top:3px}
+.cols,.team{display:grid;grid-template-columns:30px minmax(0,1fr) 43px 48px;gap:5px;align-items:center}
+.cols{padding:7px 10px;color:#f3bd4d;font-size:9px;font-weight:800;letter-spacing:.7px;background:#101b2d}
+.team{padding:7px 10px;border-top:1px solid #ffffff14;font-size:12px;min-height:31px}
+.team:nth-child(even){background:#ffffff08}.rank{font-weight:900;color:#f3bd4d}.name{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.num{text-align:right;font-variant-numeric:tabular-nums;font-weight:800}.pts{color:#f3bd4d}
+.foot{padding:7px 10px;color:#aab6c8;font-size:9px;border-top:1px solid #ffffff18;display:flex;justify-content:space-between}
+@media(max-width:280px){.title{font-size:16px}.team{font-size:10px;padding:6px}.cols{font-size:8px}}
+</style>
+</head>
+<body>
+<div class="panel">
+ <div class="head"><div class="kicker">PUNJAB ESPORTS</div><div class="title">LIVE TEAM STANDINGS</div><div class="sub">PUNJAB BGMI CHAMPIONS</div></div>
+ <div class="cols"><span>RANK</span><span>TEAM</span><span style="text-align:right">KILLS</span><span style="text-align:right">PTS</span></div>
+ <div id="board"><div class="team"><span>—</span><span class="name">Loading teams…</span><span></span><span></span></div></div>
+ <div class="foot"><span id="status">CONNECTING</span><span>LIVE SCORE</span></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const db=window.supabase.createClient("https://bvsyqlbyttkadfvbfgbf.supabase.co","sb_publishable_QVM0ZrTt7vlq7bNSmQgIrw_m9GqAm2M");
+const board=document.getElementById("board"),statusEl=document.getElementById("status");
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+async function load(){
+ const {data,error}=await db.from("live_leaderboard").select("team_no,team_name,total_kills,total_points").order("total_points",{ascending:false}).order("total_kills",{ascending:false}).order("team_no",{ascending:true});
+ if(error){statusEl.textContent="CONNECTION ISSUE";return}
+ board.innerHTML=(data||[]).map((t,i)=>'<div class="team"><span class="rank">#'+(i+1)+'</span><span class="name">'+esc(t.team_name)+'</span><span class="num">'+Number(t.total_kills||0)+'</span><span class="num pts">'+Number(t.total_points||0)+'</span></div>').join("");
+ statusEl.textContent="UPDATED · AUTO REFRESH";
+}
+load();setInterval(()=>{if(!document.hidden)load()},5000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
+db.channel("stream-overlay-scores").on("postgres_changes",{event:"*",schema:"public",table:"match_results"},load).subscribe();
+</script>
+</body>
+</html>
