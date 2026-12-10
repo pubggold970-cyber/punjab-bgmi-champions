@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Punjab BGMI Champions | Admin</title>
+<style>
+:root{color-scheme:dark;--bg:#080d18;--panel:#111c2d;--line:#293a54;--gold:#f5bd45;--muted:#a9b5c8}*{box-sizing:border-box}body{margin:0;background:linear-gradient(150deg,#172640,#080d18 55%);color:#f5f7fb;font:16px system-ui,Arial}.wrap{max-width:620px;margin:auto;padding:24px 16px 50px}.card{background:#111c2d;border:1px solid var(--line);border-radius:16px;padding:20px;margin:14px 0}h1{font-size:26px;margin:8px 0;color:var(--gold)}h2{font-size:18px;margin:0 0 14px}p,.hint{color:var(--muted);font-size:13px}label{display:block;font-size:13px;color:var(--muted);margin:13px 0 6px}input,select{width:100%;padding:13px;border:1px solid var(--line);border-radius:9px;background:#091323;color:white;font:inherit}button{width:100%;padding:13px;border:0;border-radius:9px;background:var(--gold);color:#17120a;font-weight:800;margin-top:12px;font:inherit;cursor:pointer}button.secondary{background:#263650;color:white}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.hidden{display:none}.status{margin-top:12px;padding:10px;border-radius:8px;background:#091323;color:var(--muted);font-size:13px;overflow-wrap:anywhere}.top{display:flex;justify-content:space-between;align-items:center;gap:10px}.top a{color:var(--gold);font-size:13px}
+</style></head><body><main class="wrap">
+<div class="top"><div><h1>PUNJAB BGMI CHAMPIONS</h1><p>SECURE ADMIN SCORE PANEL</p></div><a href="./">Public leaderboard</a></div>
+<section class="card" id="authCard"><h2>Admin Login</h2><p>Only the authorized admin email can publish scores.</p>
+<label>Email</label><input id="email" type="email" autocomplete="email" value="qzixcoin@gmail.com" readonly>
+<label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter your password">
+<button id="login">Login</button><button class="secondary" id="signup">Create admin account</button>
+<div class="status" id="authStatus">Use the authorized email shown above. Create your account once, then verify your email if asked.</div></section>
+<section class="card hidden" id="adminCard"><div class="top"><h2>Enter Match Results</h2><button class="secondary" id="logout" style="width:auto;margin:0;padding:9px 13px">Logout</button></div>
+<p>Choose the match and enter each team's kills. Points are generated automatically: 1 Kill = 1 Point.</p>
+<div class="row"><div><label>Tournament Day</label><select id="day"><option value="1">Day 1 — Survival</option><option value="2">Day 2 — Domination</option><option value="3">Day 3 — Grand Finale</option></select></div><div><label>Match Number</label><select id="matchNo"></select></div></div>
+<label>Map</label><select id="map"><option>Erangel</option><option>Miramar</option><option>Rondo</option></select>
+<label>Team</label><select id="team"></select>
+<label>Kills (0–100)</label><input id="kills" type="number" min="0" max="100" value="0" inputmode="numeric">
+<button id="save">Save Team Score</button><button class="secondary" id="complete">Mark Match Completed</button>
+<div class="status" id="scoreStatus">Scores are saved to the live database after you press Save.</div></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script>
+const sb=window.supabase.createClient("https://bvsyqlbyttkadfvbfgbf.supabase.co","sb_publishable_QVM0ZrTt7vlq7bNSmQgIrw_m9GqAm2M");
+const $=id=>document.getElementById(id);let currentMatch=null;
+function msg(id,s){$(id).textContent=s}
+async function refreshAuth(){const {data:{session}}=await sb.auth.getSession();$("authCard").classList.toggle("hidden",!!session);$("adminCard").classList.toggle("hidden",!session);if(session)await loadTeams()}
+sb.auth.onAuthStateChange(()=>refreshAuth());
+$("login").onclick=async()=>{msg("authStatus","Signing in…");const {error}=await sb.auth.signInWithPassword({email:$("email").value,password:$("password").value});msg("authStatus",error?error.message:"Login successful.")};
+$("signup").onclick=async()=>{if($("password").value.length<8){msg("authStatus","Create a password with at least 8 characters.");return}msg("authStatus","Creating account…");const {data,error}=await sb.auth.signUp({email:$("email").value,password:$("password").value});msg("authStatus",error?error.message:(data.session?"Account created.":"Account created. Check your Gmail inbox and verify your email, then log in."))};
+$("logout").onclick=async()=>{await sb.auth.signOut();msg("authStatus","Logged out.")};
+async function loadTeams(){const {data,error}=await sb.from("teams").select("id,team_no,team_name").order("team_no");if(error){msg("scoreStatus",error.message);return}$("team").innerHTML=data.map(t=>'<option value="'+t.id+'">'+t.team_name+'</option>').join("");$("matchNo").innerHTML=Array.from({length:10},(_,i)=>'<option value="'+(i+1)+'">Match '+(i+1)+'</option>').join("");}
+async function getMatch(){const day=Number($("day").value),no=Number($("matchNo").value),map=$("map").value;let {data,error}=await sb.from("matches").select("id").eq("day_no",day).eq("match_no",no).maybeSingle();if(error)throw error;if(!data){const made=await sb.from("matches").insert({day_no:day,match_no:no,map_name:map,status:"live"}).select("id").single();if(made.error)throw made.error;data=made.data}else{const upd=await sb.from("matches").update({map_name:map,status:"live"}).eq("id",data.id);if(upd.error)throw upd.error}currentMatch=data.id;return data.id}
+$("save").onclick=async()=>{try{const kills=Number($("kills").value);if(!Number.isInteger(kills)||kills<0||kills>100){msg("scoreStatus","Enter kills from 0 to 100.");return}$("save").disabled=true;const matchId=await getMatch();const {error}=await sb.from("match_results").upsert({match_id:matchId,team_id:$("team").value,kills},{onConflict:"match_id,team_id"});if(error)throw error;msg("scoreStatus","Saved successfully. Public leaderboard will refresh automatically.");}catch(e){msg("scoreStatus","Save failed: "+e.message)}finally{$("save").disabled=false}};
+$("complete").onclick=async()=>{try{const id=await getMatch();const {error}=await sb.from("matches").update({status:"completed"}).eq("id",id);if(error)throw error;msg("scoreStatus","Match marked completed.");}catch(e){msg("scoreStatus","Could not complete match: "+e.message)}};
+refreshAuth();
+</script></body></html>
