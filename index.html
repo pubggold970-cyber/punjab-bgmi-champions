@@ -39,5 +39,8 @@ async function loadBoard(){
 const refreshBoard=document.getElementById("refreshBoard");
 refreshBoard.addEventListener("click",async()=>{refreshBoard.disabled=true;refreshBoard.textContent="Refreshing…";await loadBoard();refreshBoard.disabled=false;refreshBoard.textContent="↻ Refresh";});
 loadBoard();
+// Safety refresh every 10 seconds, even if Realtime is unavailable.
+setInterval(()=>{if(!document.hidden)loadBoard();},10000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadBoard();});
 client.channel("live-scoreboard").on("postgres_changes",{event:"*",schema:"public",table:"match_results"},loadBoard).subscribe();
 </script></body></html>
