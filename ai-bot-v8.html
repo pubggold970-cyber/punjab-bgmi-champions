@@ -11,7 +11,7 @@
 <section class="panel"><h3>4. Manual event confirmation / correction</h3><p class="muted">Use this if the feed shows icons only or OCR misses an event. This also lets you correct a mistaken AI read.</p><div class="row"><label class="small">Event type<select id="etype"><option value="kill">Kill / victim dead</option><option value="knock">Knock</option><option value="revive">Revive</option><option value="dead">Dead (no credited killer)</option></select></label><label class="small">Player<select id="victim"></select></label><label class="small">Killer (for kill)<select id="killer"></select></label></div><button id="addEvent">Confirm event</button><button class="alt" id="undo">Undo last event</button><div id="manualMsg" class="small"></div></section>
 <section class="panel"><h3>5. Master live leaderboard</h3><div class="stats"><div class="stat"><b id="totalKills">0</b><span class="muted">Confirmed kills / points</span></div><div class="stat"><b id="aliveTeams">0</b><span class="muted">Teams remaining</span></div><div class="stat"><b id="revives">0</b><span class="muted">Confirmed revives</span></div><div class="stat"><b id="loadedTeams">0/16</b><span class="muted">Teams loaded</span></div></div><p class="muted"><span class="good">■ Green = Alive</span> · <span class="bad">■ Red = Knocked</span> · ■ Black = Dead</p><div id="board" class="teams"></div><div class="row"><button id="copy">Copy leaderboard JSON</button><button class="alt" id="exportCsv">Download CSV</button><button class="danger" id="reset">Reset match data</button></div><div id="resultMsg" class="small"></div><p><a href="overlay-v8.html" target="_blank" style="color:#f3c45b;font-weight:800">Open Live Overlay ↗</a></p></section>
 <section class="panel"><h3>6. Recent confirmed events</h3><div id="eventLog" class="small">No events yet.</div></section>
-<section class="panel warning"><b>Accuracy and placement note</b><p class="muted">This is an independent camera-OCR helper, not an official BGMI API or game client. It cannot guarantee detection of icon-only kill-feed entries, names hidden by effects, or revives not shown in readable text. AI-detected events are held for confirmation; manual confirmation is available. Placement is provisional until all four players on a team are confirmed dead. Final match placement should be checked against the in-game result screen. Data is stored on this browser only; no cloud sync or YouTube overlay connection is included.</p></section>
+<section class="panel warning"><b>Accuracy and placement note</b><p class="muted">This is an independent camera-OCR helper, not an official BGMI API or game client. It cannot guarantee detection of icon-only kill-feed entries, names hidden by effects, or revives not shown in readable text. AI-detected events are held for confirmation; manual confirmation is available. Placement is provisional until all four players on a team are confirmed dead. Final match placement should be checked against the in-game result screen. Match data is stored in this browser. When the approved admin is logged in, confirmed events and team kill totals can also be synced to the cloud. YouTube overlay connection is not included.</p></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script><script>
 const $=id=>document.getElementById(id),video=$('video');let stream=null,worker=null,busy=false,timer=null,players=new Map(),teams=new Map(),events=[],pending=[],seq=0;
@@ -33,7 +33,7 @@ function readOCR(text,confidence){if(confidence<55){msg('scanMsg','Low OCR confi
 if(count){save();renderPending();msg('scanMsg',count+' event(s) processed. High-confidence exact-name events were auto-confirmed; lower-confidence events remain pending review.')}else renderPending()}
 function renderPending(){$('pending').innerHTML=pending.slice(0,12).map((e,i)=>'<div class="event"><b>'+e.type.toUpperCase()+'</b> · '+esc(players.get(e.killer)?.name||'?')+' → '+esc(players.get(e.victim)?.name||'?')+' · OCR '+e.confidence+'%<br><span class="muted">'+esc(e.raw)+'</span><br><button onclick="confirmPending('+i+')">Confirm</button><button class="alt" onclick="rejectPending('+i+')">Reject</button></div>').join('')||'<p class="muted">No pending AI suggestions.</p>'}
 window.confirmPending=i=>{let e=pending.splice(i,1)[0];if(e){commit(e.type,e.victim,e.killer,'AI confirmed');renderPending()}};window.rejectPending=i=>{pending.splice(i,1);save();renderPending()};
-function commit(type,victim,killer,source){if(!players.has(victim))return;seq++;events.push({id:seq,type,victim,killer:killer||'',key:type+'|'+(killer||'')+'|'+victim,source,at:Date.now()});save();render();msg('manualMsg','Event saved: '+type.toUpperCase());if(cloudUser)cloudSyncEvent(events[events.length-1])}
+function commit(type,victim,killer,source){if(!players.has(victim))return;seq++;events.push({id:seq,type,victim,killer:killer||'',key:type+'|'+(killer||'')+'|'+victim,source,at:Date.now()});save();render();msg('manualMsg','Event saved: '+type.toUpperCase());if(cloudUser)cloudSyncEvent(events[events.length-1]).catch(e=>msg('cloudMsg','Event sync failed: '+(e.message||String(e))))}
 $('addEvent').onclick=()=>{let type=$('etype').value,v=$('victim').value,k=$('killer').value;if(!v){msg('manualMsg','Load roster and select a player.');return}if(type==='kill'&&!k){msg('manualMsg','Select the credited killer.');return}commit(type,v,type==='kill'?k:'','Manual confirmation')};
 $('undo').onclick=()=>{if(events.length){events.pop();save();render();msg('manualMsg','Last confirmed event undone.')}};
 function getState(){let s=new Map();for(let p of players.keys())s.set(p,'alive');for(let e of events){if(e.type==='kill'||e.type==='dead')s.set(e.victim,'dead');else if(e.type==='knock')s.set(e.victim,'knocked');else if(e.type==='revive')s.set(e.victim,'alive')}return s}
@@ -47,5 +47,62 @@ $('reset').onclick=()=>{if(!confirm('Reset all match events and pending suggesti
 function exportData(){let {state,rows}=teamStats();return {project:'Punjab BGMI Champions 16 Team Master AI V8',scoring:'1 confirmed kill = 1 point',teams:rows.map(x=>({team:x.name,kills:x.kills,points:x.kills,revives:x.revives,placement:null,players:x.t.members.map(id=>({name:players.get(id).name,status:state.get(id)}))})),events}}
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(exportData(),null,2));msg('resultMsg','Leaderboard JSON copied.')}catch(e){msg('resultMsg','Clipboard unavailable in this browser.')}}
 $('exportCsv').onclick=()=>{let d=exportData(),lines=['Team,Kills,Points,Revives,Player,Status'];for(let t of d.teams)for(let p of t.players)lines.push([t.team,t.kills,t.points,t.revives,p.name,p.status].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','));let a=document.createElement('a'),url=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'}));a.href=url;a.download='pbcc-v7-live-results.csv';a.click();URL.revokeObjectURL(url)};
+
+async function refreshCloudAuth(){
+  if(!cloud){msg('cloudMsg','Supabase client did not load. Check internet and refresh.');return}
+  try{const {data,error}=await cloud.auth.getSession();if(error)throw error;const user=data.session?.user||null;
+    if(user&&String(user.email||'').toLowerCase()!=='qzixcoin@gmail.com'){await cloud.auth.signOut();cloudUser=null;msg('cloudMsg','This is not the approved admin account.');return}
+    cloudUser=user;msg('cloudMsg',cloudUser?'Connected as '+cloudUser.email+'. Cloud sync enabled.':'Not connected. Login to enable secure cloud sync.')
+  }catch(e){cloudUser=null;msg('cloudMsg','Auth check error: '+(e.message||String(e)))}
+}
+async function adminLogin(){
+  if(!cloud){msg('cloudMsg','Supabase client unavailable. Refresh with internet.');return}
+  const password=$('adminPassword').value;if(!password){msg('cloudMsg','Enter the Admin password first.');return}
+  $('adminLogin').disabled=true;msg('cloudMsg','Signing in securely…');
+  try{const {data,error}=await cloud.auth.signInWithPassword({email:'qzixcoin@gmail.com',password});if(error)throw error;
+    if(String(data.user?.email||'').toLowerCase()!=='qzixcoin@gmail.com'){await cloud.auth.signOut();throw new Error('Only the approved admin account is allowed.')}
+    cloudUser=data.user;$('adminPassword').value='';msg('cloudMsg','Admin login successful: '+cloudUser.email+'. Secure cloud sync enabled.')
+  }catch(e){cloudUser=null;msg('cloudMsg','Login failed: '+(e.message||'Check password and internet.'))}
+  finally{$('adminLogin').disabled=false}
+}
+async function adminLogout(){if(!cloud)return;try{const {error}=await cloud.auth.signOut();if(error)throw error;cloudUser=null;msg('cloudMsg','Logged out. Cloud sync disabled.')}catch(e){msg('cloudMsg','Logout error: '+e.message)}}
+function localTeamNo(teamName){const names=[...teams.keys()];const i=names.indexOf(teamName);return i>=0?i+1:null}
+async function cloudSyncEvent(ev){
+  if(!cloud||!cloudUser||!ev)return;
+  const matchId=$('cloudMatch').value,teamNo=localTeamNo(players.get(ev.victim)?.team||'');
+  const row={match_id:matchId,event_key:'v8-'+ev.id+'-'+String(ev.key||'').slice(0,100),event_type:ev.type,killer_name:players.get(ev.killer)?.name||null,victim_name:players.get(ev.victim)?.name||null,team_no:teamNo,payload:{bot_version:'V8',local_event_id:ev.id,source:ev.source,local_key:ev.key,at:ev.at}};
+  const {error}=await cloud.from('live_match_events').upsert(row,{onConflict:'match_id,event_key',ignoreDuplicates:true});if(error)throw error;
+}
+async function cloudSyncScores(){
+  if(!cloud||!cloudUser)throw new Error('Admin login required.');
+  if(teams.size!==16||[...teams.values()].some(t=>t.members.length!==4)||players.size!==64)throw new Error('Load all 64 real players in exactly 16 teams before syncing scores.');
+  const matchId=$('cloudMatch').value;
+  const {data:dbTeams,error:teamErr}=await cloud.from('teams').select('id,team_no,team_name').order('team_no');if(teamErr)throw teamErr;
+  const {data:existing,error:resultErr}=await cloud.from('match_results').select('id,team_id,kills').eq('match_id',matchId);if(resultErr)throw resultErr;
+  const existingByTeam=new Map((existing||[]).map(x=>[x.team_id,x]));const localNames=[...teams.keys()];let updated=0;
+  for(let i=0;i<16;i++){
+    const localName=localNames[i],dbTeam=dbTeams.find(t=>Number(t.team_no)===i+1);if(!dbTeam)throw new Error('Database team '+(i+1)+' is missing.');
+    const kills=events.filter(e=>e.type==='kill'&&e.killer&&players.get(e.killer)?.team===localName).length,old=existingByTeam.get(dbTeam.id);
+    if(old){const {error}=await cloud.from('match_results').update({kills,updated_at:new Date().toISOString()}).eq('id',old.id);if(error)throw error}
+    else{const {error}=await cloud.from('match_results').insert({match_id:matchId,team_id:dbTeam.id,kills});if(error)throw error}
+    updated++;
+  }return updated;
+}
+$('adminLogin').addEventListener('click',adminLogin);
+$('adminPassword').addEventListener('keydown',e=>{if(e.key==='Enter')adminLogin()});
+$('adminLogout').addEventListener('click',adminLogout);
+$('cloudSync').addEventListener('click',async()=>{
+  if(!cloudUser){msg('cloudMsg','Please login first.');return}
+  $('cloudSync').disabled=true;msg('cloudMsg','Syncing confirmed events and team kill totals…');
+  try{for(const ev of events)await cloudSyncEvent(ev);const n=await cloudSyncScores();msg('cloudMsg','Cloud sync successful: '+events.length+' confirmed event(s), '+n+' team kill totals updated.')}
+  catch(e){msg('cloudMsg','Cloud sync failed: '+(e.message||String(e)))}
+  finally{$('cloudSync').disabled=false}
+});
+if(cloud)cloud.auth.onAuthStateChange((_event,session)=>{
+  const user=session?.user||null;
+  if(user&&String(user.email||'').toLowerCase()==='qzixcoin@gmail.com'){cloudUser=user;msg('cloudMsg','Connected as '+user.email+'. Cloud sync enabled.')}
+  else if(!user){cloudUser=null;msg('cloudMsg','Not connected. Login to enable secure cloud sync.')}
+});
+
 try{let d=JSON.parse(localStorage.getItem(KEY)||'{}');$('roster').value=d.roster||'';for(let id of ['cw','ch','cl','ct'])if(d[id]!==undefined)$(id).value=d[id];events=d.events||[];pending=d.pending||[];seq=d.seq||events.length;if($('roster').value)loadRoster()}catch(e){}render();refreshCloudAuth();window.addEventListener('pagehide',()=>{stopAuto();if(stream)stream.getTracks().forEach(t=>t.stop());if(worker)worker.terminate()});
 </script></body></html>
