@@ -19,7 +19,7 @@ const KEY='pbcc_ai_bot_v3';
 const clean=s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,'');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function msg(id,s){$(id).textContent=s}
-function save(){try{localStorage.setItem(KEY,JSON.stringify({roster:$('roster').value,events,seen:[...seen],crop:['left','top','width','height'].map(id:=>$(id).value)}))}catch(e){}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({roster:$('roster').value,events,seen:[...seen],crop:['left','top','width','height'].map(id=>$(id).value)}))}catch(e){}}
 function loadSaved(){try{const d=JSON.parse(localStorage.getItem(KEY)||'{}');$('roster').value=d.roster||'';events=d.events||[];seen=new Set(d.seen||[]);if(d.crop)d.crop.forEach((v,i)=>$(['left','top','width','height'][i]).value=v);if($('roster').value)loadRoster(false);render()}catch(e){}}
 function loadRoster(show=true){players.clear();teams.clear();let bad=0;for(const raw of $('roster').value.split(/\n/)){if(!raw.trim())continue;const p=raw.split(',');if(p.length<2||!p[0].trim()||!p[1].trim()){bad++;continue}const name=p[0].trim(),team=p[1].trim(),id=clean(name);if(players.has(id)){bad++;continue}players.set(id,{id,name,team});if(!teams.has(team))teams.set(team,{members:new Set(),kills:0});teams.get(team).members.add(id)}if(show)msg('rosterStatus',players.size+' players loaded in '+teams.size+' teams.'+(bad?' '+bad+' invalid/duplicate lines skipped.':''));save();render()}
 $('load').onclick=()=>loadRoster(true);$('clear').onclick=()=>{players.clear();teams.clear();$('roster').value='';events=[];pending=[];seen.clear();save();render();msg('rosterStatus','Roster cleared.')};
