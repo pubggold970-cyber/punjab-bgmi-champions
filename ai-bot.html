@@ -8,7 +8,7 @@
 <section class="panel"><h2>2 · Set the kill-feed scan area</h2><p class="note">Aim the camera so the feed is in the upper-left area. Adjust these percentages if OCR reads too much screen or misses feed rows. Start with the defaults, then test.</p>
 <div class="range"><label class="small">Left edge (%)</label><input id="left" type="number" min="0" max="95" value="0"></div><div class="range"><label class="small">Top edge (%)</label><input id="top" type="number" min="0" max="95" value="0"></div><div class="range"><label class="small">Width (%)</label><input id="width" type="number" min="5" max="100" value="48"></div><div class="range"><label class="small">Height (%)</label><input id="height" type="number" min="5" max="100" value="42"></div><p class="small">Crop settings are saved on this phone. Use Scan now to inspect the OCR text below.</p></section>
 <section class="panel"><h2>3 · Load player roster</h2><p class="note">One player per line: <b>PlayerName,Team 01</b>. Add all players from the teams playing in this match. Names should match the in-game feed.</p><textarea id="roster" placeholder="PlayerOne,Team 01&#10;PlayerTwo,Team 01&#10;PlayerThree,Team 01&#10;PlayerFour,Team 01&#10;PlayerFive,Team 02"></textarea><div class="actions"><button id="load">Load / save roster</button><button id="clear" class="alt">Clear roster</button></div><div id="rosterStatus" class="status">No roster loaded.</div></section>
-<section class="panel"><h2>4 · Automatic AI event engine</h2><p class="note">When OCR confidence is high and exactly two registered players are found in a feed line, the bot records the event automatically. Low-confidence or ambiguous lines are skipped. This removes routine confirmation, but OCR cannot promise zero errors.</p><div id="scanStatus" class="status">Waiting for camera and roster.</div><pre id="ocr">OCR text will appear here.</pre><div id="autoEvents" class="small">No automatic events yet.</div></section>
+<section class="panel"><h2>4 · Automatic AI event engine</h2><p class="note">Strict mode: count a line only when OCR reads an explicit direction word such as KILLED or ELIMINATED between two registered player names. Name-only rows are ignored rather than guessed. Knocked never counts as a kill or elimination.</p><div id="scanStatus" class="status">Waiting for camera and roster.</div><pre id="ocr">OCR text will appear here.</pre><div id="autoEvents" class="small">No automatic events yet.</div></section>
 <section class="panel"><h2>5 · Live test scoreboard</h2><div class="row"><div class="team"><b id="totalKills">0</b><span class="small">Confirmed kills</span></div><div class="team"><b id="remaining">0</b><span class="small">Teams remaining (provisional)</span></div></div><p class="small">Scoring: 1 confirmed kill = 1 point. This tracker does not add placement points. Placement is provisional: a team is marked out after all four rostered players appear as victims. Knock/revive and OCR errors can affect this estimate. Use a full 4-player roster per team.</p><div id="board" class="grid"></div><div class="actions"><button id="export" class="alt">Copy results</button><button id="reset" class="no">Reset match</button></div><div id="exportStatus" class="status"></div></section>
 <section class="panel"><h2>Automatic mode · Important limits</h2><p class="note">It scans a camera crop, automatically records high-confidence registered player-vs-player lines, calculates team kills, estimates team elimination order and placement, and saves the local test match on this phone.</p><p class="note warn"><b>Important:</b> This is camera OCR, not an official BGMI match-data feed. No OCR-only system can guarantee zero errors. It can misread names, miss feed rows, or confuse knock/finish and revive states; placement is therefore provisional. Public leaderboard sync is not enabled yet. No game memory access or anti-cheat bypass is used.</p><p class="small">OCR engine: Tesseract.js 5 · Browser camera · Local device storage only · Test before tournament use.</p></section>
 <footer class="small" style="text-align:center">Punjab BGMI Champions · AI Live Bot v4</footer></main>
@@ -31,22 +31,24 @@ $('auto').onclick=()=>{if(timer){stopAuto();msg('scanStatus','Auto scan stopped.
 async function doScan(){if(!stream||busy)return;if(!players.size){msg('scanStatus','Load the player roster first.');return}busy=true;$('scan').disabled=true;try{const vw=video.videoWidth,vh=video.videoHeight;if(!vw||!vh)throw Error('Camera frame is not ready');const l=Math.max(0,Math.min(95,+$('left').value||0))/100,t=Math.max(0,Math.min(95,+$('top').value||0))/100,w=Math.max(5,Math.min(100,+$('width').value||48))/100,h=Math.max(5,Math.min(100,+$('height').value||42))/100;const sx=Math.floor(vw*l),sy=Math.floor(vh*t),sw=Math.max(1,Math.min(vw-sx,vw*w)),sh=Math.max(1,Math.min(vh-sy,vh*h));const c=document.createElement('canvas');c.width=sw*2;c.height=sh*2;const ctx=c.getContext('2d');ctx.drawImage(video,sx,sy,sw,sh,0,0,c.width,c.height);if(!worker){msg('scanStatus','Starting OCR engine; first scan may take a little longer…');worker=await Tesseract.createWorker('eng')}msg('scanStatus','Reading selected feed area…');const r=await worker.recognize(c);const text=(r.data.text||'').trim();$('ocr').textContent=text||'No text detected. Adjust crop or improve lighting.';suggest(text,r.data.confidence||0);msg('scanStatus','Scan finished. High-confidence events were added automatically; ambiguous lines skipped.')}catch(e){msg('scanStatus','OCR error: '+e.message)}finally{busy=false;$('scan').disabled=!stream}}
 $('scan').onclick=doScan;
 function suggest(text,confidence){
- if(confidence<72){msg('scanStatus','Low OCR confidence ('+Math.round(confidence)+'%). No automatic score change. Improve focus/light or crop.');return}
+ if(confidence<88)return;
  let added=0;
- for(const line of text.split(/\n/).map(x=>x.trim()).filter(Boolean)){
-  const lineNorm=clean(line);if(lineNorm.length<6)continue;
-  const found=[...players.values()].filter(p=>p.id.length>=3&&lineNorm.includes(p.id));
-  if(found.length!==2)continue;
-  found.sort((a,b)=>line.toLowerCase().indexOf(a.name.toLowerCase())-line.toLowerCase().indexOf(b.name.toLowerCase()));
-  const killer=found[0],victim=found[1],finger=clean(line);
-  if(seen.has(finger)||events.some(e=>e.finger===finger))continue;
-  if(events.some(e=>e.victim===victim.id))continue;
-  events.push({finger,line,killer:killer.id,victim:victim.id,at:Date.now(),confidence:Math.round(confidence)});
-  seen.add(finger);added++;
+ for(const line of text.split(/\\n/).map(x=>x.trim()).filter(Boolean)){
+  const normalized=line.toLowerCase();
+  const action=normalized.match(/\\b(eliminated|killed|finished|knocked)\\b/);
+  if(!action||action[1]==='knocked')continue;
+  const before=line.slice(0,action.index),after=line.slice(action.index+action[0].length);
+  const killers=[...players.values()].filter(p=>clean(before).includes(p.id));
+  const victims=[...players.values()].filter(p=>clean(after).includes(p.id));
+  if(killers.length!==1||victims.length!==1)continue;
+  const killer=killers[0],victim=victims[0],finger=clean(line);
+  if(killer.id===victim.id||seen.has(finger)||events.some(e=>e.finger===finger)||events.some(e=>e.victim===victim.id))continue;
+  const isElimination=action[1]==='eliminated'||action[1]==='finished';
+  events.push({finger,line,killer:killer.id,victim:victim.id,elimination:isElimination,at:Date.now(),confidence:Math.round(confidence)});seen.add(finger);added++;
   const team=teams.get(victim.team);
-  if(team&&team.members.size===4&&[...team.members].every(id=>events.some(e=>e.victim===id))&&!eliminationOrder.includes(victim.team))eliminationOrder.push(victim.team);
+  if(isElimination&&team&&team.members.size===4&&[...team.members].every(id=>events.some(e=>e.victim===id&&e.elimination))&&!eliminationOrder.includes(victim.team))eliminationOrder.push(victim.team);
  }
- if(added){save();render();msg('scanStatus','Automatically recorded '+added+' kill event(s).')}
+ if(added){save();render();msg('scanStatus','Strict parser recorded '+added+' explicit event(s). Ambiguous lines ignored.')}
  renderAutoEvents();
 }
 function renderAutoEvents(){
