@@ -35,7 +35,7 @@ async function readCloud(){
   document.getElementById('kills').textContent=total;
   document.getElementById('teams').textContent=rows.length+'/16';
   document.getElementById('active').textContent=rows.filter(t=>!t.placement||Number(t.placement)>0).length;
-  document.getElementById('grid').innerHTML=rows.map((t,i)=>'<div class="team"><span class="rank">'+String(t.placement||i+1).padStart(2,'0')+'</span><span class="teamname"><span class="teamlabel">'+safe((t.team_name||('Team '+String(t.team_no).padStart(2,'0'))).replace(/\\s*(?:[·•|:-]\\s*)?CLOUD\\s*$/i,''))+'</span><span class="status-bars">'+Array.from({length:4},()=>'<i class="status-bar"></i>').join('')+'</span></span><span class="num">'+Number(t.kills||0)+'</span><span class="num points">'+Number(t.points??t.kills??0)+'</span></div>').join('');
+  document.getElementById('grid').innerHTML=rows.map((t,i)=>'<div class="team"><span class="rank">'+String(t.placement||i+1).padStart(2,'0')+'</span><span class="teamname"><span class="teamlabel">'+safe((t.team_name||('Team '+String(t.team_no).padStart(2,'0'))).replace(/\s*(?:[·•|:-]\s*)?CLOUD\s*$/i,''))+'</span><span class="status-bars">'+Array.from({length:4},()=>'<i class="status-bar"></i>').join('')+'</span></span><span class="num">'+Number(t.kills||0)+'</span><span class="num points">'+Number(t.points??t.kills??0)+'</span></div>').join('');
  }catch(e){if(!cloudMode)read()}
 }
 read();readCloud();window.addEventListener('storage',e=>{if(e.key===KEY)read()});if('BroadcastChannel'in window){const c=new BroadcastChannel('pbcc-live-v11');c.onmessage=e=>{if(e.data?.data)render(e.data.data)}}setInterval(()=>{read();readCloud()},3000);
