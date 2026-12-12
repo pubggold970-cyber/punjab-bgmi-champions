@@ -95,6 +95,7 @@ $('replayFile').onchange=()=>{
 $('replayVideo').addEventListener('play',()=>{if(scanSource===$('replayVideo')&&matchStarted){if(timer)clearInterval(timer);doScan();timer=setInterval(doScan,3000);$('auto').textContent='Auto scan: ON';}});
 $('replayVideo').addEventListener('pause',()=>{if(scanSource===$('replayVideo'))stopAuto();});
 $('startScreen').onclick=async()=>{
+  if(scanSource===$('replayVideo')){if(!$('replayVideo').src){msg('camMsg','Pehla phone vich saved replay video select karo.');return}if(!$('replayVideo').paused){msg('camMsg','Replay chal reha hai. AI scanner 3 seconds vich frames scan karega.');}else{$('replayVideo').play().catch(()=>{});}if(timer)clearInterval(timer);doScan();timer=setInterval(doScan,3000);$('stop').disabled=false;$('scan').disabled=false;$('auto').disabled=false;$('auto').textContent='Auto scan: ON';msg('camMsg','LOCAL REPLAY SCANNING ON — video nu play hon deo.');return;}
   try{
     if(!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) throw new Error('Screen capture is not supported in this browser. Try Start camera with another phone.');
     const captured=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:15},audio:false});
