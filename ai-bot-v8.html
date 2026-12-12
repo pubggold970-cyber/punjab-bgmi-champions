@@ -25,7 +25,41 @@ $('loadYoutube').onclick=()=>{const id=youtubeId($('youtubeUrl').value);if(!/^[A
 $('load').onclick=loadRoster;$('clearRoster').onclick=()=>{players.clear();teams.clear();events=[];pending=[];$('roster').value='';save();refreshSelectors();render();msg('rosterMsg','Roster and match data cleared.')};
 window.loadSampleRoster=()=>{try{let lines=[];for(let t=1;t<=16;t++){for(let p=1;p<=4;p++){lines.push('T'+String(t).padStart(2,'0')+'_Player'+p+',Team '+String(t).padStart(2,'0'))}}$('roster').value=lines.join('\n');loadRoster();msg('rosterMsg','Sample loaded: 16 teams / 64 placeholder players. Replace these with actual player names before match.')}catch(e){msg('rosterMsg','Sample load error: '+e.message)}};$('sample').type='button';$('sample').onclick=window.loadSampleRoster;
 function refreshSelectors(){for(let id of ['victim','killer'])$(id).innerHTML=[...players.values()].map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' — '+esc(p.team)+'</option>').join('')||'<option value="">Load roster first</option>'}
-function activateInput(s,label){stream=s;video.srcObject=s;video.play().catch(()=>{});['stop','scan','auto'].forEach(x=>$(x).disabled=false);$('start').disabled=true;$('startScreen').disabled=true;msg('camMsg',label+' connected. Keep the kill feed visible, then tap Scan now.');const track=s.getVideoTracks()[0];if(track)track.addEventListener('ended',()=>{if(stream===s){stopAuto();stream=null;video.srcObject=null;['stop','scan','auto'].forEach(x=>$(x).disabled=true);$('start').disabled=false;$('startScreen').disabled=false;msg('camMsg','Screen/camera sharing ended. Start capture again if needed.')}})}\n$('startScreen').onclick=async()=>{try{if(!navigator.mediaDevices?.getDisplayMedia)throw new Error('This Android browser does not provide screen capture. Try an updated Chrome browser; if still unavailable, a second device or supported capture app is needed.');const s=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:15},audio:false});activateInput(s,'Screen capture');}catch(e){msg('camMsg','Screen capture unavailable: '+(e.message||String(e))+' You can still try Start camera.')}};\n$('start').onclick=async()=>{try{if(!navigator.mediaDevices?.getUserMedia)throw new Error('Camera API unavailable');const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});activateInput(s,'Camera')}catch(e){msg('camMsg','Camera error: '+e.message)}};
+function activateInput(s,label){
+  stream=s;
+  video.srcObject=s;
+  video.play().catch(()=>{});
+  ['stop','scan','auto'].forEach(id=>$(id).disabled=false);
+  $('start').disabled=true;
+  $('startScreen').disabled=true;
+  msg('camMsg',label+' connected. Keep the kill feed visible, then tap Scan now.');
+  const track=s.getVideoTracks()[0];
+  if(track) track.addEventListener('ended',()=>{
+    if(stream===s){
+      stopAuto();
+      stream=null;
+      video.srcObject=null;
+      ['stop','scan','auto'].forEach(id=>$(id).disabled=true);
+      $('start').disabled=false;
+      $('startScreen').disabled=false;
+      msg('camMsg','Screen/camera sharing ended. Start capture again if needed.');
+    }
+  });
+}
+$('startScreen').onclick=async()=>{
+  try{
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) throw new Error('Screen capture is not supported in this browser. Try Start camera with another phone.');
+    const captured=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:15},audio:false});
+    activateInput(captured,'Screen capture');
+  }catch(e){msg('camMsg','Screen capture unavailable: '+(e.message||String(e)));}
+};
+$('start').onclick=async()=>{
+  try{
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Camera API unavailable');
+    const captured=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+    activateInput(captured,'Camera');
+  }catch(e){msg('camMsg','Camera error: '+(e.message||String(e)));}
+};
 function stopAuto(){if(timer)clearInterval(timer);timer=null;$('auto').textContent='Auto scan: OFF'}
 $('stop').onclick=()=>{stopAuto();if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;['stop','scan','auto'].forEach(x=>$(x).disabled=true);$('start').disabled=false;$('startScreen').disabled=false;msg('camMsg','Screen/camera input stopped.')};
 $('auto').onclick=()=>{if(timer){stopAuto();msg('scanMsg','Auto scan stopped.')}else{$('auto').textContent='Auto scan: ON';msg('scanMsg','Auto scanning every 3 seconds.');doScan();timer=setInterval(doScan,3000)}};
