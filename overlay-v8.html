@@ -1,68 +1,23 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#071321"><title>Punjab BGMI Champions · Live Match Overlay</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#071321"><title>Punjab BGMI Champions · Live Tournament Leaderboard</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:transparent;color:#fff;font:700 15px system-ui,Arial,sans-serif}
-main{padding:12px;background:rgba(5,14,27,.96);border:2px solid #e9b84e;border-radius:14px;max-width:1100px;margin:auto}
-.head{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:2px solid #e9b84e;padding-bottom:8px;flex-wrap:wrap}
-.head strong{color:#f3c45b;font-size:22px}.sub{color:#bed0e3;font-size:12px}
-.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:10px}
-.team{background:#10243b;border:1px solid #36516e;border-radius:8px;padding:9px;min-width:0}
-.team b{color:#f3c45b}.meta{font-size:12px;color:#c8d5e4;margin:5px 0}
-.players{font-size:11px;line-height:1.7;color:#e9eef5;overflow-wrap:anywhere}
-.alive{color:#20d58a}.knocked{color:#ff6464}.dead{color:#9299a3;text-decoration:line-through}
-.place{display:inline-block;color:#071321;background:#f3c45b;border-radius:5px;padding:3px 6px;font-size:11px;margin-top:5px}
-.wait{color:#bed0e3;text-align:center;padding:18px}.foot{margin-top:9px;color:#f3c45b;font-size:11px;text-align:right}
-@media(max-width:700px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.head strong{font-size:18px}}
-</style></head>
-<body><main>
-<div class="head"><div><strong>PUNJAB BGMI CHAMPIONS</strong><div class="sub">LIVE MATCH LEADERBOARD · 1 KILL = 1 POINT</div></div><div id="score" class="sub">Waiting for bot data…</div></div>
-<div id="grid" class="grid"><div class="wait">Open the V8 Bot and load the 16-team roster.</div></div>
-<div class="foot">ONE PUNJAB · ONE COMMUNITY · ONE CHAMPIONSHIP</div>
-</main>
+*{box-sizing:border-box}body{margin:0;background:#071321;color:#f5f7fb;font:14px system-ui,Arial,sans-serif}
+main{max-width:1150px;margin:auto;padding:12px}.head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:13px 15px;background:linear-gradient(110deg,#142b45,#081522);border:1px solid #b98b32;border-top:4px solid #e9b84e;border-radius:10px}
+.brand{font-size:clamp(18px,3vw,26px);font-weight:900;color:#f3c45b;letter-spacing:.5px}.sub{color:#b9c9dc;font-size:11px;letter-spacing:1px}.totals{display:flex;gap:8px;flex-wrap:wrap}.total{background:#071321;border:1px solid #304b68;border-radius:6px;padding:7px 10px;text-align:center;min-width:75px}.total b{display:block;color:#f3c45b;font-size:18px}.total span{font-size:9px;color:#bdcad9}
+.table{margin-top:12px;border:1px solid #304b68;border-radius:9px;overflow:hidden;background:#0c1b2c}.thead,.team{display:grid;grid-template-columns:46px minmax(100px,1.3fr) 65px 65px 90px minmax(170px,1.5fr);align-items:center;gap:8px;padding:8px 11px}.thead{background:#1b3552;color:#f3c45b;font-size:10px;font-weight:900;letter-spacing:.7px}.team{min-height:48px;border-top:1px solid #243b54;font-size:12px}.team:nth-child(even){background:#102238}.rank{font-weight:900;color:#f3c45b;font-size:15px}.teamname{font-weight:850;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.num{font-weight:850;font-variant-numeric:tabular-nums}.points{color:#f3c45b}.counts{font-size:10px;color:#cbd7e4;white-space:nowrap}.players{display:flex;gap:4px;flex-wrap:wrap}.player{font-size:9px;padding:3px 5px;border-radius:4px;background:#163c32;color:#8df0bf;white-space:nowrap}.player.knocked{background:#512a2e;color:#ff9a9a}.player.dead{background:#252c36;color:#aab2bd;text-decoration:line-through}.team.eliminated{opacity:.62}.place{font-size:9px;color:#071321;background:#e9b84e;border-radius:3px;padding:2px 4px;margin-left:5px}.wait{text-align:center;padding:24px;color:#bdcad9}.foot{text-align:right;color:#e9b84e;font-size:10px;padding:10px}
+@media(max-width:650px){main{padding:6px}.head{padding:9px}.thead{display:none}.team{grid-template-columns:27px minmax(80px,1fr) 43px 43px;gap:5px;padding:7px 6px}.counts{grid-column:2/5;grid-row:2;font-size:9px}.players{grid-column:2/5;grid-row:3;gap:3px}.player{font-size:8px;padding:2px 4px}.team{min-height:58px}.teamname{font-size:11px}.num{font-size:11px}.rank{font-size:12px}.total{min-width:58px;padding:5px}.total b{font-size:15px}}
+</style></head><body><main>
+<header class="head"><div><div class="brand">PUNJAB BGMI CHAMPIONS</div><div class="sub">OFFICIAL MATCH LEADERBOARD · 1 KILL = 1 POINT</div></div><div class="totals"><div class="total"><b id="kills">0</b><span>KILLS / POINTS</span></div><div class="total"><b id="teams">0/16</b><span>TEAMS LOADED</span></div><div class="total"><b id="active">0</b><span>ACTIVE TEAMS</span></div></div></header>
+<div class="table"><div class="thead"><span>RANK</span><span>TEAM</span><span>KILLS</span><span>PTS</span><span>ALIVE / KNOCK / DEAD</span><span>PLAYER STATUS</span></div><div id="grid"><div class="wait">Open the V8 Bot and load the 16-team test roster.</div></div></div>
+<div class="foot">ONE PUNJAB · ONE COMMUNITY · ONE CHAMPIONSHIP</div></main>
 <script>
-const KEY='pbcc_master_ai_v8';
-const clean=s=>String(s||'').replace(/[^a-z0-9]/gi,'').toLowerCase();
-function render(d){
- if(!d||!d.roster)return;
- const rows=(d.roster||'').split(/\n/).map(x=>x.split(',')).filter(x=>x.length>=2&&x[0].trim()&&x[1].trim());
- const players=new Map(rows.map(x=>[clean(x[0]),{name:x[0].trim(),team:x[1].trim()}]));
- const teams=new Map();
- for(const p of players.values()){if(!teams.has(p.team))teams.set(p.team,[]);teams.get(p.team).push(clean(p.name))}
- const events=d.events||[],status=new Map([...players.keys()].map(n=>[n,'alive']));
- for(const e of events){const id=clean(e.victim);if(!players.has(id))continue;
-  if(e.type==='kill'||e.type==='dead')status.set(id,'dead');
-  else if(e.type==='knock')status.set(id,'knocked');
-  else if(e.type==='revive')status.set(id,'alive');
- }
- const out=[...teams].map(([team,members])=>{
-  const kills=events.filter(e=>e.type==='kill'&&players.get(clean(e.killer))?.team===team).length;
-  const dead=members.filter(id=>status.get(id)==='dead').length;
-  const eliminated=members.length===4&&dead===4;
-  const lastDeath=events.reduce((idx,e,i)=>e.type==='kill'||e.type==='dead' ? (members.includes(clean(e.victim))?i:idx):idx,-1);
-  return {team,members,kills,dead,alive:members.length-dead,eliminated,lastDeath};
- });
- const eliminated=out.filter(t=>t.eliminated).sort((a,b)=>a.lastDeath-b.lastDeath);
- const places=new Map();eliminated.forEach((t,i)=>places.set(t.team,teams.size-i));
- const remaining=out.filter(t=>!t.eliminated);
- if(remaining.length===1)places.set(remaining[0].team,1);
- out.sort((a,b)=>{
-  const ap=places.get(a.team),bp=places.get(b.team);
-  if(ap&&bp)return ap-bp;if(ap)return -1;if(bp)return 1;
-  return b.kills-a.kills||a.team.localeCompare(b.team);
- });
- document.getElementById('score').textContent=events.filter(e=>e.type==='kill').length+' KILLS · '+teams.size+' TEAMS · '+remaining.length+' ACTIVE';
- document.getElementById('grid').innerHTML=out.map(t=>{
-  const place=places.get(t.team);
-  return '<div class="team"><b>'+t.team.replace(/[&<>"]/g,'')+'</b><div class="meta">'+t.kills+' KILLS · '+t.kills+' PTS · '+t.alive+'/'+t.members.length+' ALIVE</div>'+
-   '<div class="players">'+t.members.map(id=>{const p=players.get(id),st=status.get(id)||'alive';return '<span class="'+st+'">● '+p.name.replace(/[&<>"]/g,'')+' — '+st.toUpperCase()+'</span>'}).join('<br>')+'</div>'+
-   (place?'<div class="place">PLACEMENT #'+place+'</div>':t.eliminated?'<div class="place">ELIMINATED</div>':'<div class="meta">Placement pending</div>')+'</div>';
- }).join('');
-}
-function read(){try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(d)render(d)}catch(e){}}
-read();window.addEventListener('storage',e=>{if(e.key===KEY)read()});
-if('BroadcastChannel'in window){const c=new BroadcastChannel('pbcc-live-v8');c.onmessage=e=>{if(e.data?.data)render(e.data.data)}}
-setInterval(read,1000);
+const KEY='pbcc_master_ai_v8',clean=s=>String(s||'').replace(/[^a-z0-9]/gi,'').toLowerCase(),safe=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function render(d){if(!d||!d.roster)return;const raw=d.roster.split(/\n/).map(x=>x.split(',')).filter(x=>x.length>=2&&x[0].trim()&&x[1].trim()),players=new Map(raw.map(x=>[clean(x[0]),{name:x[0].trim(),team:x[1].trim()}])),teams=new Map();for(const p of players.values()){if(!teams.has(p.team))teams.set(p.team,[]);teams.get(p.team).push(clean(p.name))}
+const events=d.events||[],status=new Map([...players.keys()].map(n=>[n,'alive']));for(const e of events){const id=clean(e.victim);if(!players.has(id))continue;if(e.type==='kill'||e.type==='dead')status.set(id,'dead');else if(e.type==='knock')status.set(id,'knocked');else if(e.type==='revive')status.set(id,'alive')}
+const out=[...teams].map(([team,members])=>{const kills=events.filter(e=>e.type==='kill'&&players.get(clean(e.killer))?.team===team).length,dead=members.filter(id=>status.get(id)==='dead').length,knocked=members.filter(id=>status.get(id)==='knocked').length,alive=members.filter(id=>status.get(id)==='alive').length,eliminated=members.length===4&&dead===4,lastDeath=events.reduce((idx,e,i)=>((e.type==='kill'||e.type==='dead')&&members.includes(clean(e.victim))?i:idx),-1);return{team,members,kills,dead,knocked,alive,eliminated,lastDeath}});
+const eliminated=out.filter(t=>t.eliminated).sort((a,b)=>a.lastDeath-b.lastDeath),places=new Map();eliminated.forEach((t,i)=>places.set(t.team,teams.size-i));const active=out.filter(t=>!t.eliminated);if(active.length===1)places.set(active[0].team,1);
+out.sort((a,b)=>{const ap=places.get(a.team),bp=places.get(b.team);if(ap&&bp)return ap-bp;if(ap)return 1;if(bp)return -1;return b.kills-a.kills||b.alive-a.alive||a.team.localeCompare(b.team)});
+document.getElementById('kills').textContent=events.filter(e=>e.type==='kill').length;document.getElementById('teams').textContent=teams.size+'/16';document.getElementById('active').textContent=active.length;
+document.getElementById('grid').innerHTML=out.map((t,i)=>{const rank=places.get(t.team)||i+1,playersHtml=t.members.map(id=>{const p=players.get(id),s=status.get(id)||'alive';return '<span class="player '+s+'">'+safe(p.name)+' · '+s.toUpperCase()+'</span>'}).join('');return '<div class="team '+(t.eliminated?'eliminated':'')+'"><span class="rank">'+String(rank).padStart(2,'0')+'</span><span class="teamname">'+safe(t.team)+(places.has(t.team)?'<span class="place">#'+places.get(t.team)+'</span>':'')+'</span><span class="num">'+t.kills+'</span><span class="num points">'+t.kills+'</span><span class="counts">A '+t.alive+' · K '+t.knocked+' · D '+t.dead+'</span><div class="players">'+playersHtml+'</div></div>'}).join('')}
+function read(){try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(d)render(d)}catch(e){}}read();window.addEventListener('storage',e=>{if(e.key===KEY)read()});if('BroadcastChannel'in window){const c=new BroadcastChannel('pbcc-live-v8');c.onmessage=e=>{if(e.data?.data)render(e.data.data)}}setInterval(read,1000);
 </script></body></html>
