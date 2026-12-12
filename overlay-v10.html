@@ -20,7 +20,13 @@ const eliminated=out.filter(t=>t.eliminated).sort((a,b)=>a.lastDeath-b.lastDeath
 out.sort((a,b)=>{const ap=places.get(a.team),bp=places.get(b.team);if(ap&&bp)return ap-bp;if(ap)return 1;if(bp)return -1;return b.kills-a.kills||b.alive-a.alive||a.team.localeCompare(b.team)});
 document.getElementById('kills').textContent=events.filter(e=>e.type==='kill').length;document.getElementById('teams').textContent=teams.size+'/16';document.getElementById('active').textContent=active.length;
 document.getElementById('grid').innerHTML=out.map((t,i)=>{const rank=places.get(t.team)||i+1,playersHtml=t.members.map(id=>{const p=players.get(id),s=status.get(id)||'alive';return '<span class="player '+s+'">'+safe(p.name)+' · '+s.toUpperCase()+'</span>'}).join('');const bars=Array.from({length:4},(_,i)=>{const id=t.members[i];return '<i class="status-bar '+(id?(status.get(id)||'alive'):'empty')+'" title="'+(id?(players.get(id)?.name+' · '+(status.get(id)||'alive')):'Player not registered')+'"></i>'}).join('');return '<div class="team '+(t.eliminated?'eliminated':'')+'"><span class="rank">'+String(rank).padStart(2,'0')+'</span><span class="teamname"><span class="teamlabel">'+safe(t.team)+(places.has(t.team)?'<span class="place">#'+places.get(t.team)+'</span>':'')+'</span><span class="status-bars">'+bars+'</span></span><span class="num">'+t.kills+'</span><span class="num points">'+t.kills+'</span><div class="players">'+playersHtml+'</div></div>'}).join('')}
-function read(){try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(d)render(d)}catch(e){}}
+function read(){}
+function renderNeutral(){
+ document.getElementById('kills').textContent='0';
+ document.getElementById('teams').textContent='16/16';
+ document.getElementById('active').textContent='16';
+ document.getElementById('grid').innerHTML=Array.from({length:16},(_,i)=>'<div class="team"><span class="rank">'+String(i+1).padStart(2,'0')+'</span><span class="teamname"><span class="teamlabel">Team '+String(i+1).padStart(2,'0')+'</span><span class="status-bars">'+Array.from({length:4},()=>'<i class="status-bar neutral"></i>').join('')+'</span></span><span class="num">0</span><span class="num points">0</span></div>').join('');
+}
 const CLOUD_API='https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbcc-public-board?day_no=1&match_no=1';
 let cloudMode=false;
 async function readCloud(){
@@ -46,7 +52,7 @@ async function readCloud(){
    if(status)states.get(teamNo)[slot]=status;
   }
   document.getElementById('grid').innerHTML=rows.map((t,i)=>{const bars=(states.get(Number(t.team_no))||['alive','alive','alive','alive']).map(st=>'<i class="status-bar '+st+'"></i>').join('');return '<div class="team"><span class="rank">'+String(t.placement||i+1).padStart(2,'0')+'</span><span class="teamname"><span class="teamlabel">'+safe((t.team_name||('Team '+String(t.team_no).padStart(2,'0'))).replace(/\s*(?:[·•|:-]\s*)?CLOUD\s*$/i,''))+'</span><span class="status-bars">'+bars+'</span></span><span class="num">'+Number(t.kills||0)+'</span><span class="num points">'+Number(t.points??t.kills??0)+'</span></div>'}).join('');
- }catch(e){if(!cloudMode)read()}
+ }catch(e){renderNeutral()}
 }
-read();readCloud();window.addEventListener('storage',e=>{if(e.key===KEY)read()});if('BroadcastChannel'in window){const c=new BroadcastChannel('pbcc-live-v11');c.onmessage=e=>{if(e.data?.data)render(e.data.data)}}setInterval(()=>{read();readCloud()},3000);
+renderNeutral();readCloud();setInterval(readCloud,3000);
 </script></body></html>
