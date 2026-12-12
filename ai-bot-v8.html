@@ -85,7 +85,7 @@ function renderVideoOverlay(state,rows,totalKills){
  box.innerHTML=sorted.map((x,i)=>{
   const rank=places.get(x.name)||i+1;
   const a=x.t.members.filter(id=>state.get(id)==='alive').length,k=x.t.members.filter(id=>state.get(id)==='knocked').length,d=x.t.members.filter(id=>state.get(id)==='dead').length;
-  return '<div class="hud-team '+(x.eliminated?'is-eliminated ':'')+(rank===1?'is-top':'')+'><span class="hud-rank">'+String(rank).padStart(2,'0')+'</span><strong>'+esc(x.name)+'</strong><span class="hud-meta">'+x.kills+'K</span><div class="hud-status">'+x.t.members.map(id=>'<i class="hud-dot '+(state.get(id)||'alive')+'"></i>').join('')+'<span class="hud-meta"> A'+a+' K'+k+' D'+d+'</span></div></div>'
+  return '<div class="hud-team '+(x.eliminated?'is-eliminated ':'')+(rank===1?'is-top':'')+'"><span class="hud-rank">'+String(rank).padStart(2,'0')+'</span><strong>'+esc(x.name)+'</strong><span class="hud-meta">'+x.kills+'K</span><div class="hud-status">'+x.t.members.map(id=>'<i class="hud-dot '+(state.get(id)||'alive')+'"></i>').join('')+'<span class="hud-meta"> A'+a+' K'+k+' D'+d+'</span></div></div>'
  }).join('');
 }
 function render(){let {state,rows,done}=teamStats(),totalKills=events.filter(e=>e.type==='kill').length,totalRevives=events.filter(e=>e.type==='revive').length;$('totalKills').textContent=totalKills;$('revives').textContent=totalRevives;$('loadedTeams').textContent=teams.size+'/16';$('aliveTeams').textContent=rows.filter(x=>!x.eliminated).length;
