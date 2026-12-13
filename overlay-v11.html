@@ -27,7 +27,7 @@ function renderNeutral(){
  document.getElementById('active').textContent='16';
  document.getElementById('grid').innerHTML=Array.from({length:16},(_,i)=>'<div class="team"><span class="rank">'+String(i+1).padStart(2,'0')+'</span><span class="teamname"><span class="teamlabel">Team '+String(i+1).padStart(2,'0')+'</span><span class="status-bars">'+Array.from({length:4},()=>'<i class="status-bar neutral"></i>').join('')+'</span></span><span class="num">0</span><span class="num points">0</span></div>').join('');
 }
-const CLOUD_API='https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbcc-public-board?day_no=1&match_no=1';
+const CLOUD_API='https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbcc-public-board';
 let cloudMode=false;
 async function readCloud(){
  try{
