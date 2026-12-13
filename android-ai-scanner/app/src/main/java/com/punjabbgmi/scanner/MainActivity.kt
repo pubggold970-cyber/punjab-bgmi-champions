@@ -8,52 +8,60 @@ import android.content.IntentFilter
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
-import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var recognized: TextView
+    private lateinit var candidate: TextView
+    private lateinit var teamSpinner: Spinner
+    private lateinit var scoreBoard: TextView
     private val requestCode = 701
+    private val teamPoints = IntArray(16)
+    private var candidateReady = false
+    private val teamNames = (1..16).map { "Team %02d".format(it) }
 
     private val ocrReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val text = intent?.getStringExtra(CaptureService.EXTRA_OCR_TEXT).orEmpty()
-            if (text.isNotBlank()) {
-                recognized.text = text
-                status.text = "Status: Screen capture active · OCR text received"
+            if (text.isBlank()) return
+            recognized.text = text
+            val possibleLine = text.split("|", "\\n")
+                .map { it.trim() }
+                .firstOrNull { line ->
+                    val lower = line.lowercase()
+                    listOf("killed", "eliminated", "knocked", "knockout", "finished")
+                        .any { keyword -> lower.contains(keyword) }
+                }
+            if (possibleLine != null) {
+                candidate.text = "Possible kill-feed text (check manually):\n$possibleLine"
+                candidateReady = true
+            } else {
+                candidate.text = "No clear kill-feed wording found. BGMI may show names and weapon icons without these words."
+                candidateReady = false
             }
+            status.text = "Status: Screen capture active · OCR text received"
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 40, 28, 28)
+            setPadding(24, 32, 24, 24)
             setBackgroundColor(0xFF071321.toInt())
         }
-        val title = TextView(this).apply {
-            text = "PUNJAB BGMI CHAMPIONS\nANDROID AI SCANNER"
-            textSize = 22f
-            setTextColor(0xFFF3C45B.toInt())
-        }
-        status = TextView(this).apply {
-            text = "Status: Not started\n\nStart capture and approve Android's screen-sharing prompt."
-            textSize = 16f
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0, 22, 0, 18)
-        }
+        val title = label("PUNJAB BGMI CHAMPIONS\n16-TEAM KILL REVIEW", 21f, 0xFFF3C45B.toInt())
+        status = label("Status: Not started. Start capture and approve Android's screen-sharing prompt.", 16f)
         val start = Button(this).apply {
             text = "START SCREEN CAPTURE"
-            setOnClickListener {
-                startActivityForResult(manager.createScreenCaptureIntent(), requestCode)
-            }
+            setOnClickListener { startActivityForResult(manager.createScreenCaptureIntent(), requestCode) }
         }
         val stop = Button(this).apply {
             text = "STOP CAPTURE"
@@ -62,33 +70,66 @@ class MainActivity : Activity() {
                 status.text = "Status: Stopped"
             }
         }
-        val scanTitle = TextView(this).apply {
-            text = "LATEST SCREEN TEXT · ON-DEVICE OCR"
-            textSize = 14f
-            setTextColor(0xFFF3C45B.toInt())
-            setPadding(0, 24, 0, 8)
+        recognized = panel("Waiting for screen text…")
+        candidate = panel("No candidate yet. OCR text will appear here for review.")
+        teamSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, teamNames)
         }
-        recognized = TextView(this).apply {
-            text = "Waiting for screen text…\n\nThis panel displays OCR text only. It does not confirm kills yet."
-            textSize = 15f
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(14, 14, 14, 14)
-            setBackgroundColor(0xFF142638.toInt())
+        val confirm = Button(this).apply {
+            text = "CONFIRM 1 KILL (+1 POINT)"
+            setOnClickListener {
+                if (!candidateReady) {
+                    status.text = "Status: No possible kill-feed text to review yet."
+                } else {
+                    val selected = teamSpinner.selectedItemPosition
+                    teamPoints[selected] += 1
+                    refreshScoreBoard()
+                    status.text = "Status: 1 kill manually confirmed for ${teamNames[selected]}."
+                }
+            }
         }
-        val scroll = ScrollView(this).apply {
-            addView(recognized, ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
-        }
+        scoreBoard = panel("")
+        refreshScoreBoard()
+        val note = label("Important: OCR suggestions are not verified kills. Confirm only after checking the BGMI screen/replay. Points are temporary on this screen and reset when the app closes.", 13f)
         layout.addView(title)
         layout.addView(status)
         layout.addView(start)
         layout.addView(stop)
-        layout.addView(scanTitle)
-        layout.addView(scroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-        setContentView(layout)
+        layout.addView(label("LATEST SCREEN TEXT · ON-DEVICE OCR", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(recognized)
+        layout.addView(label("POSSIBLE KILL-FEED REVIEW", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(candidate)
+        layout.addView(label("SELECT THE TEAM THAT GOT THE KILL", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(teamSpinner)
+        layout.addView(confirm)
+        layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(scoreBoard)
+        layout.addView(note)
+        setContentView(ScrollView(this).apply { addView(layout) })
+    }
+
+    private fun label(value: String, size: Float, color: Int = 0xFFFFFFFF.toInt()) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            setPadding(0, 12, 0, 10)
+        }
+
+    private fun panel(value: String) =
+        TextView(this).apply {
+            text = value
+            textSize = 14f
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(12, 12, 12, 12)
+            setBackgroundColor(0xFF142638.toInt())
+        }
+
+    private fun refreshScoreBoard() {
+        if (!::scoreBoard.isInitialized) return
+        scoreBoard.text = teamNames.mapIndexed { index, name ->
+            "$name   ${teamPoints[index]} pts"
+        }.joinToString("\\n")
     }
 
     override fun onStart() {
