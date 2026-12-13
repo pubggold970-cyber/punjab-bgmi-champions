@@ -38,7 +38,7 @@ class MainActivity : Activity() {
     private var currentMatch = 1
     private var matchEnded = false
     private var candidateFingerprint = ""
-    private val confirmedFeedEvents = mutableSetOf<String>()
+    private val activeFeedEvents = mutableSetOf<String>()
     private val matchStartPoints = IntArray(16)
     private lateinit var matchStatus: TextView
     private val teamNames = MutableList(16) { "Team %02d".format(it + 1) }
@@ -59,7 +59,6 @@ class MainActivity : Activity() {
         activeTeamCount = scorePreferences.getInt("active_team_count", 0).coerceIn(0, 16)
         currentMatch = scorePreferences.getInt("current_match", 1).coerceAtLeast(1)
         matchEnded = scorePreferences.getBoolean("match_ended", false)
-        loadConfirmedFeedEvents()
         for (index in teamPoints.indices) {
             teamPoints[index] = scorePreferences.getInt("team_$index", 0)
             matchStartPoints[index] = scorePreferences.getInt("match_start_points_$index", 0)
@@ -287,7 +286,11 @@ class MainActivity : Activity() {
     }
 
     private fun processAutomaticKillFeed(text: String) {
-        if (matchEnded || activeTeamCount == 0) return
+        if (matchEnded || activeTeamCount == 0) {
+            activeFeedEvents.clear()
+            return
+        }
+
         val roster = mutableListOf<Pair<String, Int>>()
         for (team in 0 until activeTeamCount) {
             for (slot in 0 until playerCounts[team]) {
@@ -296,49 +299,65 @@ class MainActivity : Activity() {
             }
         }
         if (roster.size < 2) {
+            activeFeedEvents.clear()
             candidate.text = "AUTO SCAN WAITING: Add at least 2 player names to identify killer and victim."
             return
         }
-        val lines = text.split("|", "\n").map { it.trim() }.filter { it.isNotBlank() }
-        var detected = false
+
+        // A duplicate registered name assigned to different teams is ambiguous; never score it.
+        val duplicateNames = roster.groupBy { it.first.lowercase() }
+            .filterValues { entries -> entries.map { it.second }.distinct().size > 1 }
+            .keys
+        val uniqueRoster = roster.filterNot { it.first.lowercase() in duplicateNames }
+        val lines = text.split("|", "\\n").map { it.trim() }.filter { it.isNotBlank() }
+        val visibleEvents = linkedMapOf<String, Triple<String, Int, String>>()
+
         for (line in lines) {
-            val lower = line.lowercase()
-            // Only accept a feed row with exactly two known player-name matches.
-            // Ignore common weapon/vehicle/skin vocabulary and avoid guessing when ambiguous.
-            val ignoredTerms = listOf(
-                "killed", "eliminated", "knocked", "knockout", "finished", "with",
-                "m416", "akm", "scar", "ump", "uzi", "groza", "aug", "m762", "dp28",
-                "kar98", "awm", "m24", "mini14", "mk14", "slr", "sks", "vector",
-                "p90", "pan", "crossbow", "grenade", "molotov", "vehicle", "car",
-                "motorcycle", "bike", "buggy", "dacia", "uaz", "boat", "skin"
-            )
-            val cleanLine = ignoredTerms.fold(lower) { acc, term ->
-                acc.replace(Regex("(?i)\\b" + Regex.escape(term) + "\\b"), " ")
-            }
-            val matches = roster.mapNotNull { (name, team) ->
-                val pattern = Regex("(?i)(?<![a-z0-9])" + Regex.escape(name.lowercase()) + "(?![a-z0-9])")
-                val found = pattern.find(cleanLine)
+            // Match registered names against the original OCR line. Do not delete weapon words:
+            // a legitimate player name may contain the same letters as a weapon or vehicle.
+            val matches = uniqueRoster.mapNotNull { (name, team) ->
+                val pattern = Regex("(?i)(?<![a-z0-9])" + Regex.escape(name) + "(?![a-z0-9])")
+                val found = pattern.find(line)
                 if (found != null) Triple(found.range.first, name, team) else null
             }.distinctBy { it.second.lowercase() }.sortedBy { it.first }
+
+            // Be conservative: only a line containing exactly two unique registered names
+            // is eligible. OCR line order is still only a best-effort killer/victim assumption.
             if (matches.size != 2) continue
             val killer = matches[0]
             val victim = matches[1]
             if (killer.second.equals(victim.second, ignoreCase = true)) continue
+
             val fingerprint = normalizeFeedEvent("${killer.second} > ${victim.second}")
-            if (fingerprint in confirmedFeedEvents) continue
-            confirmedFeedEvents.add(fingerprint)
-            saveConfirmedFeedEvents()
-            teamPoints[killer.third] += 1
-            scorePreferences.edit()
-                .putInt("team_${killer.third}", teamPoints[killer.third])
-                .apply()
-            refreshScoreBoard()
-            candidate.text = "AUTO +1: ${killer.second} ( ${teamNames[killer.third]} ) → ${victim.second}"
-            detected = true
+            visibleEvents[fingerprint] = Triple(killer.second, killer.third, victim.second)
         }
-        if (!detected && candidate.text.toString().startsWith("AUTO +1:").not()) {
-            candidate.text = "Scanning kill feed… Waiting for two registered player names on the same OCR line."
+
+        // Award once while a particular feed row remains visible. When it disappears from
+        // subsequent OCR text, it is cleared so a later repeat of the same player matchup
+        // can score as a new event.
+        val newEvents = visibleEvents.filterKeys { it !in activeFeedEvents }
+        activeFeedEvents.clear()
+        activeFeedEvents.addAll(visibleEvents.keys)
+
+        if (newEvents.isEmpty()) {
+            candidate.text = if (visibleEvents.isEmpty()) {
+                "Scanning kill feed… Waiting for exactly two registered player names on one OCR line."
+            } else {
+                "Kill-feed row already read · waiting for the next new event."
+            }
+            return
         }
+
+        var awarded = 0
+        for ((_, event) in newEvents) {
+            val (killerName, killerTeam, victimName) = event
+            teamPoints[killerTeam] += 1
+            scorePreferences.edit().putInt("team_$killerTeam", teamPoints[killerTeam]).apply()
+            candidate.text = "AUTO +1: $killerName ( ${teamNames[killerTeam]} ) → $victimName"
+            awarded++
+        }
+        refreshScoreBoard()
+        if (awarded > 1) candidate.text = "AUTO +$awarded: Multiple new kill-feed rows detected. Check OCR text for accuracy."
     }
 
     private fun normalizeFeedEvent(line: String): String =
@@ -346,18 +365,6 @@ class MainActivity : Activity() {
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
             .replace(Regex("\\s+"), " ")
-
-    private fun loadConfirmedFeedEvents() {
-        confirmedFeedEvents.clear()
-        val saved = scorePreferences.getString("confirmed_feed_events_$currentMatch", "").orEmpty()
-        if (saved.isNotBlank()) confirmedFeedEvents.addAll(saved.split("\n").filter { it.isNotBlank() })
-    }
-
-    private fun saveConfirmedFeedEvents() {
-        scorePreferences.edit()
-            .putString("confirmed_feed_events_$currentMatch", confirmedFeedEvents.joinToString("\n"))
-            .apply()
-    }
 
     private fun saveCurrentMatchHistory(): Boolean {
         val key = "match_history_$currentMatch"
@@ -408,10 +415,9 @@ class MainActivity : Activity() {
         }
         currentMatch += 1
         matchEnded = false
-        confirmedFeedEvents.clear()
+        activeFeedEvents.clear()
         candidateFingerprint = ""
         candidateReady = false
-        editor.putString("confirmed_feed_events_$currentMatch", "")
         editor.putInt("current_match", currentMatch).apply()
         matchStatus.text = "CURRENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD"
         status.text = "Status: Match $currentMatch started. Previous match saved separately; total points unchanged."
