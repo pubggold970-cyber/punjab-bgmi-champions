@@ -926,7 +926,8 @@ class MainActivity : Activity() {
             startForegroundService(service)
             status.text = "Status: Permission approved · starting screen capture and OCR"
         } else {
-            status.text = "Status: Screen-sharing permission not granted."
+            autoCaptureRequestLaunched = false
+            status.text = "Status: Screen-sharing permission not granted. Tap START SCREEN CAPTURE to try again."
         }
     }
 }
