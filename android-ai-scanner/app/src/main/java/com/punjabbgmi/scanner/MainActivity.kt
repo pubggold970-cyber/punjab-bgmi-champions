@@ -26,7 +26,9 @@ class MainActivity : Activity() {
     private lateinit var candidate: TextView
     private lateinit var teamSpinner: Spinner
     private lateinit var scoreBoard: TextView
-    private lateinit var playerNamesPanel: TextView
+    private lateinit var liveTeamPlayersPanel: TextView
+    private lateinit var totalPlayerKillsPanel: TextView
+    private lateinit var playerNamesPanel
     private lateinit var teamAdapter: ArrayAdapter<String>
     private val requestCode = 701
     private val teamPoints = IntArray(16)
@@ -169,6 +171,8 @@ class MainActivity : Activity() {
             setOnClickListener { confirmResetMatchPoints() }
         }
         scoreBoard = panel("")
+        liveTeamPlayersPanel = panel("")
+        totalPlayerKillsPanel = panel("")
         refreshScoreBoard()
         refreshPlayerNames()
         val note = label("AUTO MODE: A point is added when OCR reads at least two registered player names on one kill-feed line. The first name is treated as the killer. Test in a room match: OCR can misread names or order. Clearing app data or reinstalling may erase saved scores.", 13f)
@@ -200,6 +204,10 @@ class MainActivity : Activity() {
         layout.addView(resetPoints)
         layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
         layout.addView(scoreBoard)
+        layout.addView(label("LIVE TEAM PLAYERS · CURRENT MATCH KILLS", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(liveTeamPlayersPanel)
+        layout.addView(label("PLAYER STATISTICS · TOTAL TOURNAMENT KILLS", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(totalPlayerKillsPanel)
         layout.addView(note)
         setContentView(ScrollView(this).apply { addView(layout) })
     }
@@ -802,23 +810,51 @@ class MainActivity : Activity() {
 
     private fun refreshScoreBoard() {
         if (!::scoreBoard.isInitialized) return
-        scoreBoard.text = if (activeTeamCount == 0) {
-            "No teams added yet."
-        } else {
-            (0 until activeTeamCount)
-                .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenBy { it })
-                .mapIndexed { rank, index ->
-                    val names = (0 until playerCounts[index]).mapNotNull { slot ->
-                        playerNames[index * 4 + slot].takeIf { it.isNotBlank() }
-                    }
-                    val roster = if (names.isEmpty()) "" else " · " + (0 until playerCounts[index]).mapNotNull { slot ->
-                        val playerIndex = index * 4 + slot
-                        playerNames[playerIndex].takeIf { it.isNotBlank() }?.let { "$it (${playerMatchKills[playerIndex]} kills)" }
-                    }.joinToString(", ")
-                    "${rank + 1}. ${teamNames[index]}   ${teamPoints[index]} pts$roster"
-                }
-                .joinToString("\n")
+        if (activeTeamCount == 0) {
+            scoreBoard.text = "No teams added yet."
+            liveTeamPlayersPanel.text = "No team players added yet."
+            totalPlayerKillsPanel.text = "No player statistics yet."
+            return
         }
+
+        // Main leaderboard shows team points only. Player kill details stay in separate panels.
+        scoreBoard.text = (0 until activeTeamCount)
+            .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenBy { it })
+            .mapIndexed { rank, index ->
+                "${rank + 1}. ${teamNames[index]}   ${teamPoints[index]} pts"
+            }
+            .joinToString("\n")
+
+        // Screenshot-style team roster: each registered player with kills in this live match.
+        val teamRows = (0 until activeTeamCount).flatMap { team ->
+            val players = (0 until playerCounts[team]).mapNotNull { slot ->
+                val playerIndex = team * 4 + slot
+                playerNames[playerIndex].takeIf { it.isNotBlank() }?.let { name ->
+                    "   $name     ${playerMatchKills[playerIndex]} kills"
+                }
+            }
+            if (players.isEmpty()) emptyList()
+            else listOf("${teamNames[team]}") + players
+        }
+        liveTeamPlayersPanel.text = if (teamRows.isEmpty()) {
+            "No players added yet. Add players to each team."
+        } else teamRows.joinToString("\n")
+
+        // Separate all-player total kill list, ranked by tournament kills across matches.
+        val totalRows = (0 until activeTeamCount).flatMap { team ->
+            (0 until playerCounts[team]).mapNotNull { slot ->
+                val playerIndex = team * 4 + slot
+                playerNames[playerIndex].takeIf { it.isNotBlank() }?.let { name ->
+                    Triple(name, teamNames[team], playerKills[playerIndex])
+                }
+            }
+        }.sortedWith(compareByDescending<Triple<String, String, Int>> { it.third }
+            .thenBy { it.second }.thenBy { it.first })
+        totalPlayerKillsPanel.text = if (totalRows.isEmpty()) {
+            "No player statistics yet."
+        } else totalRows.mapIndexed { rank, row ->
+            "${rank + 1}. ${row.first} — ${row.third} total kills · ${row.second}"
+        }.joinToString("\n")
     }
 
     override fun onStart() {
