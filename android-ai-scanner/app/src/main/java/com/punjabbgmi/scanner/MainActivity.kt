@@ -115,6 +115,10 @@ class MainActivity : Activity() {
             text = "RENAME SELECTED TEAM"
             setOnClickListener { if (activeTeamCount > 0) showRenameTeamDialog() }
         }
+        val removeTeam = Button(this).apply {
+            text = "REMOVE SELECTED TEAM"
+            setOnClickListener { removeSelectedTeam() }
+        }
         playerNamesPanel = panel("")
         val addPlayer = Button(this).apply {
             text = "ADD PLAYER"
@@ -123,6 +127,10 @@ class MainActivity : Activity() {
         val editPlayers = Button(this).apply {
             text = "EDIT PLAYER NAMES"
             setOnClickListener { if (activeTeamCount > 0) showEditPlayersDialog() }
+        }
+        val removePlayer = Button(this).apply {
+            text = "REMOVE PLAYER"
+            setOnClickListener { removeSelectedPlayer() }
         }
         val confirm = Button(this).apply {
             text = "CONFIRM 1 KILL (+1 POINT)"
@@ -159,10 +167,12 @@ class MainActivity : Activity() {
         layout.addView(addTeam)
         layout.addView(teamSpinner)
         layout.addView(renameTeam)
+        layout.addView(removeTeam)
         layout.addView(label("PLAYERS IN SELECTED TEAM", 14f, 0xFFF3C45B.toInt()))
         layout.addView(playerNamesPanel)
         layout.addView(addPlayer)
         layout.addView(editPlayers)
+        layout.addView(removePlayer)
         layout.addView(confirm)
         layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
         layout.addView(scoreBoard)
@@ -186,6 +196,46 @@ class MainActivity : Activity() {
         refreshPlayerNames()
         refreshScoreBoard()
         status.text = "${teamNames[newIndex]} added."
+    }
+
+    private fun removeSelectedTeam() {
+        if (activeTeamCount == 0 || teamSpinner.selectedItemPosition < 0) { status.text = "Status: No team to remove."; return }
+        val selected = teamSpinner.selectedItemPosition
+        AlertDialog.Builder(this).setTitle("Remove " + teamNames[selected] + "?")
+            .setMessage("This will also remove the team players and points. This cannot be undone.")
+            .setNegativeButton("CANCEL", null).setPositiveButton("REMOVE") { _, _ ->
+                for (index in selected until 15) {
+                    teamNames[index] = teamNames[index + 1]; teamPoints[index] = teamPoints[index + 1]; playerCounts[index] = playerCounts[index + 1]
+                    for (slot in 0 until 4) playerNames[index * 4 + slot] = playerNames[(index + 1) * 4 + slot]
+                }
+                teamNames[15] = "Team 16"; teamPoints[15] = 0; playerCounts[15] = 0
+                for (slot in 0 until 4) playerNames[60 + slot] = ""
+                activeTeamCount--
+                val editor = scorePreferences.edit().putInt("active_team_count", activeTeamCount)
+                for (index in 0 until 16) {
+                    editor.putString("team_name_$index", teamNames[index]).putInt("team_$index", teamPoints[index]).putInt("player_count_$index", playerCounts[index])
+                    for (slot in 0 until 4) { val p = index * 4 + slot; editor.putString("player_name_$p", playerNames[p]) }
+                }
+                editor.apply(); teamAdapter.clear(); teamAdapter.addAll(teamNames.take(activeTeamCount)); teamAdapter.notifyDataSetChanged()
+                if (activeTeamCount > 0) teamSpinner.setSelection(selected.coerceAtMost(activeTeamCount - 1))
+                refreshPlayerNames(); refreshScoreBoard(); status.text = "Status: Team removed. Remaining teams: $activeTeamCount."
+            }.show()
+    }
+
+    private fun removeSelectedPlayer() {
+        if (activeTeamCount == 0 || teamSpinner.selectedItemPosition < 0) return
+        val teamIndex = teamSpinner.selectedItemPosition; val count = playerCounts[teamIndex]
+        val slots = (0 until count).filter { playerNames[teamIndex * 4 + it].isNotBlank() }
+        if (slots.isEmpty()) { status.text = "Status: No player to remove from this team."; return }
+        val names = slots.map { playerNames[teamIndex * 4 + it] }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Choose player to remove").setItems(names) { _, choice ->
+            val removed = slots[choice]
+            for (slot in removed until count - 1) playerNames[teamIndex * 4 + slot] = playerNames[teamIndex * 4 + slot + 1]
+            playerNames[teamIndex * 4 + count - 1] = ""; playerCounts[teamIndex] = (count - 1).coerceAtLeast(0)
+            val editor = scorePreferences.edit().putInt("player_count_$teamIndex", playerCounts[teamIndex])
+            for (slot in 0 until 4) { val p = teamIndex * 4 + slot; editor.putString("player_name_$p", playerNames[p]) }
+            editor.apply(); refreshPlayerNames(); refreshScoreBoard(); status.text = "Status: Player removed from " + teamNames[teamIndex] + "."
+        }.setNegativeButton("CANCEL", null).show()
     }
 
     private fun addPlayer() {
