@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     private var matchEnded = false
     private var candidateFingerprint = ""
     private val activeFeedEvents = mutableSetOf<String>()
+    private val pendingFeedSightings = mutableMapOf<String, Int>()
+    private val missingFeedSightings = mutableMapOf<String, Int>()
     private val matchStartPoints = IntArray(16)
     private lateinit var matchStatus: TextView
     private val teamNames = MutableList(16) { "Team %02d".format(it + 1) }
@@ -288,6 +290,8 @@ class MainActivity : Activity() {
     private fun processAutomaticKillFeed(text: String) {
         if (matchEnded || activeTeamCount == 0) {
             activeFeedEvents.clear()
+            pendingFeedSightings.clear()
+            missingFeedSightings.clear()
             return
         }
 
@@ -300,6 +304,8 @@ class MainActivity : Activity() {
         }
         if (roster.size < 2) {
             activeFeedEvents.clear()
+            pendingFeedSightings.clear()
+            missingFeedSightings.clear()
             candidate.text = "AUTO SCAN WAITING: Add at least 2 player names to identify killer and victim."
             return
         }
@@ -335,9 +341,33 @@ class MainActivity : Activity() {
         // Award once while a particular feed row remains visible. When it disappears from
         // subsequent OCR text, it is cleared so a later repeat of the same player matchup
         // can score as a new event.
-        val newEvents = visibleEvents.filterKeys { it !in activeFeedEvents }
-        activeFeedEvents.clear()
-        activeFeedEvents.addAll(visibleEvents.keys)
+        // Require the same OCR event in two consecutive scans before scoring.
+        // Keep an active event latched until it has been absent for three scans,
+        // which reduces duplicate points caused by a brief OCR miss.
+        val visibleKeys = visibleEvents.keys
+        for (key in pendingFeedSightings.keys.toList()) {
+            if (key !in visibleKeys) pendingFeedSightings.remove(key)
+        }
+        for (key in visibleKeys) {
+            pendingFeedSightings[key] = (pendingFeedSightings[key] ?: 0) + 1
+        }
+        for (key in activeFeedEvents.toList()) {
+            if (key in visibleKeys) {
+                missingFeedSightings.remove(key)
+            } else {
+                val misses = (missingFeedSightings[key] ?: 0) + 1
+                if (misses >= 3) {
+                    activeFeedEvents.remove(key)
+                    missingFeedSightings.remove(key)
+                } else {
+                    missingFeedSightings[key] = misses
+                }
+            }
+        }
+        val newEvents = visibleEvents.filter { (key, _) ->
+            key !in activeFeedEvents && (pendingFeedSightings[key] ?: 0) >= 2
+        }
+        activeFeedEvents.addAll(newEvents.keys)
 
         if (newEvents.isEmpty()) {
             candidate.text = if (visibleEvents.isEmpty()) {
@@ -478,6 +508,8 @@ class MainActivity : Activity() {
                 currentMatch = 1
                 matchEnded = false
                 activeFeedEvents.clear()
+                pendingFeedSightings.clear()
+                missingFeedSightings.clear()
                 candidateFingerprint = ""
                 candidateReady = false
                 matchStatus.text = "CURRENT MATCH: 1 · TOTAL POINTS CARRY FORWARD"
