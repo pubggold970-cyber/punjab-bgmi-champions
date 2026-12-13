@@ -5,8 +5,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -14,15 +17,27 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.WindowManager
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.atomic.AtomicBoolean
 
 class CaptureService : Service() {
     private var projection: MediaProjection? = null
     private var reader: ImageReader? = null
     private var display: VirtualDisplay? = null
     private var frameCount = 0L
+    private var lastOcrAt = 0L
+    private var lastRecognizedText = ""
+    private val ocrBusy = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val recognizer by lazy {
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
@@ -53,18 +68,19 @@ class CaptureService : Service() {
         val width = metrics.widthPixels
         val height = metrics.heightPixels
 
-        reader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
+        reader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 3)
         reader?.setOnImageAvailableListener({ source ->
-            // Always acquire and close the newest frame. This proves the capture
-            // pipeline is receiving frames and prevents the ImageReader queue filling.
-            source.acquireLatestImage()?.use { frame ->
-                frameCount += 1
-                if (frameCount == 1L) {
-                    updateNotification("Screen capture connected · frames are arriving")
-                } else if (frameCount % 300L == 0L) {
-                    updateNotification("Screen capture active · $frameCount frames received")
-                }
-                // Next milestone: pass selected frames to on-device OCR.
+            val frame = source.acquireLatestImage() ?: return@setOnImageAvailableListener
+            frameCount += 1
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastOcrAt >= OCR_INTERVAL_MS && ocrBusy.compareAndSet(false, true)) {
+                lastOcrAt = now
+                runOcr(frame)
+            } else {
+                frame.close()
+            }
+            if (frameCount == 1L) {
+                updateNotification("Screen connected · preparing on-device text scan")
             }
         }, mainHandler)
 
@@ -72,8 +88,56 @@ class CaptureService : Service() {
             "PunjabBGMI-Capture", width, height, metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, mainHandler
         )
-        updateNotification("Screen capture active · waiting for frames")
+        updateNotification("Screen capture active · on-device OCR ready")
         return START_NOT_STICKY
+    }
+
+    private fun runOcr(frame: Image) {
+        var bitmap: Bitmap? = null
+        try {
+            val plane = frame.planes.firstOrNull()
+                ?: throw IllegalStateException("Screen frame has no pixel plane")
+            val pixelStride = plane.pixelStride
+            val rowPaddingPixels = (plane.rowStride - pixelStride * frame.width) / pixelStride
+            val paddedWidth = frame.width + rowPaddingPixels
+            val padded = Bitmap.createBitmap(paddedWidth, frame.height, Bitmap.Config.ARGB_8888)
+            plane.buffer.rewind()
+            padded.copyPixelsFromBuffer(plane.buffer)
+            bitmap = if (paddedWidth == frame.width) padded else {
+                val cropped = Bitmap.createBitmap(padded, 0, 0, frame.width, frame.height)
+                padded.recycle()
+                cropped
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not convert captured frame to bitmap", error)
+            frame.close()
+            ocrBusy.set(false)
+            return
+        }
+        frame.close()
+
+        val image = InputImage.fromBitmap(bitmap, 0)
+        recognizer.process(image)
+            .addOnSuccessListener { result ->
+                val text = result.textBlocks
+                    .flatMap { block -> block.lines.map { it.text.trim() } }
+                    .filter { it.isNotBlank() }
+                    .joinToString(" | ")
+                    .take(MAX_OCR_CHARS)
+                if (text.isNotBlank() && text != lastRecognizedText) {
+                    lastRecognizedText = text
+                    Log.d(TAG, "OCR_TEXT: $text")
+                    updateNotification("OCR reading screen · text detected")
+                }
+            }
+            .addOnFailureListener { error ->
+                Log.e(TAG, "On-device OCR failed", error)
+                updateNotification("Screen capture active · OCR scan error")
+            }
+            .addOnCompleteListener {
+                bitmap?.recycle()
+                ocrBusy.set(false)
+            }
     }
 
     private fun createChannel() {
@@ -110,6 +174,7 @@ class CaptureService : Service() {
         display?.release()
         reader?.close()
         projection?.stop()
+        if (::recognizer.isInitialized) recognizer.close()
         super.onDestroy()
     }
 
@@ -120,5 +185,8 @@ class CaptureService : Service() {
         const val EXTRA_RESULT_DATA = "capture_result_data"
         private const val CHANNEL_ID = "bgmi_capture"
         private const val NOTIFICATION_ID = 31
+        private const val OCR_INTERVAL_MS = 900L
+        private const val MAX_OCR_CHARS = 1200
+        private const val TAG = "PunjabBGMI-OCR"
     }
 }
