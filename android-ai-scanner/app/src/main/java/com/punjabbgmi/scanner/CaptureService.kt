@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
@@ -87,6 +88,7 @@ class CaptureService : Service() {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, mainHandler
         )
         updateNotification("Screen capture active · on-device OCR ready")
+        if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) startService(Intent(this, LiveOverlayService::class.java))
         return START_NOT_STICKY
     }
 
@@ -175,6 +177,7 @@ class CaptureService : Service() {
         }
 
     override fun onDestroy() {
+        stopService(Intent(this, LiveOverlayService::class.java))
         reader?.setOnImageAvailableListener(null, null)
         display?.release()
         reader?.close()
