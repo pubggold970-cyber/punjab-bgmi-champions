@@ -303,11 +303,24 @@ class MainActivity : Activity() {
         var detected = false
         for (line in lines) {
             val lower = line.lowercase()
+            // Only accept a feed row with exactly two known player-name matches.
+            // Ignore common weapon/vehicle/skin vocabulary and avoid guessing when ambiguous.
+            val ignoredTerms = listOf(
+                "killed", "eliminated", "knocked", "knockout", "finished", "with",
+                "m416", "akm", "scar", "ump", "uzi", "groza", "aug", "m762", "dp28",
+                "kar98", "awm", "m24", "mini14", "mk14", "slr", "sks", "vector",
+                "p90", "pan", "crossbow", "grenade", "molotov", "vehicle", "car",
+                "motorcycle", "bike", "buggy", "dacia", "uaz", "boat", "skin"
+            )
+            val cleanLine = ignoredTerms.fold(lower) { acc, term ->
+                acc.replace(Regex("(?i)\\b" + Regex.escape(term) + "\\b"), " ")
+            }
             val matches = roster.mapNotNull { (name, team) ->
-                val index = lower.indexOf(name.lowercase())
-                if (index >= 0) Triple(index, name, team) else null
+                val pattern = Regex("(?i)(?<![a-z0-9])" + Regex.escape(name.lowercase()) + "(?![a-z0-9])")
+                val found = pattern.find(cleanLine)
+                if (found != null) Triple(found.range.first, name, team) else null
             }.distinctBy { it.second.lowercase() }.sortedBy { it.first }
-            if (matches.size < 2) continue
+            if (matches.size != 2) continue
             val killer = matches[0]
             val victim = matches[1]
             if (killer.second.equals(victim.second, ignoreCase = true)) continue
