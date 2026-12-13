@@ -41,7 +41,7 @@ async function readCloud(){
   const rows=incoming.map((found,i)=>({...found,team_no:Number(found.team_no),team_name:live?(found.team_name||('Team '+String(i+1).padStart(2,'0'))):('Team '+String(i+1).padStart(2,'0')),kills:live?Number(found.kills||0):0,points:live?Number(found.points??found.kills??0):0,placement:i+1}));
   const total=live?rows.reduce((n,t)=>n+Number(t.kills||0),0):0;
   document.getElementById('kills').textContent=total;
-  document.getElementById('teams').textContent='16/16';
+  document.getElementById('teams').textContent=rows.length+'/16';
   document.getElementById('active').textContent=live?rows.filter(t=>!t.eliminated).length:rows.length;
   const states=new Map(rows.map(t=>[Number(t.team_no),[live?'alive':'neutral',live?'alive':'neutral',live?'alive':'neutral',live?'alive':'neutral']])),fallbackSlots=new Map();
   if(live)for(const e of (Array.isArray(data.events)?data.events:[])){
