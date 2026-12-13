@@ -400,6 +400,37 @@ class MainActivity : Activity() {
             .apply()
         candidate.text = "ELIMINATED · #$position ${teamNames[team]}"
         refreshScoreBoard()
+        syncEliminationToCloud(team, position)
+    }
+    private fun syncEliminationToCloud(team: Int, position: Int) {
+        val token = scorePreferences.getString("cloud_sync_key", "").orEmpty().trim()
+        if (token.isBlank()) { status.text = "Elimination saved on phone. Add Cloud Sync Key to publish it live."; return }
+        val day = scorePreferences.getInt("cloud_day", 1).coerceIn(1, 3)
+        val match = scorePreferences.getInt("cloud_match", currentMatch).coerceIn(1, 10)
+        val teamRows = JSONArray()
+        for (i in 0 until activeTeamCount) {
+            teamRows.put(JSONObject().put("team_no", i + 1).put("team_name", teamNames[i])
+                .put("kills", teamPoints[i]).put("placement", scorePreferences.getInt("eliminated_rank_${currentMatch}_$i", activeTeamCount)))
+        }
+        val events = JSONArray().put(JSONObject().put("event_key", "android-eliminated-m${currentMatch}-t${team + 1}")
+            .put("event_type", "eliminated").put("team_no", team + 1).put("elimination_rank", position).put("victim_name", teamNames[team]))
+        val payload = JSONObject().put("day_no", day).put("match_no", match).put("match_status", "live").put("teams", teamRows).put("events", events).toString()
+        thread(name = "pbcc-cloud-sync") {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbcc-admin-sync").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 12000; readTimeout = 12000; doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer $token")
+                }
+                connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                runOnUiThread { status.text = if (code in 200..299 && body.contains("\"ok\":true")) "CLOUD LIVE · #$position ${teamNames[team]} synced." else "Cloud sync failed ($code): ${body.take(160)}" }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Elimination saved on phone; cloud sync failed: ${e.message}" }
+            } finally { connection?.disconnect() }
+        }
     }
     // Detect strong BGMI result/lobby screen signals so match history and
     // match transitions do not require organizer button presses.
