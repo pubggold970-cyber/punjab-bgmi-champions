@@ -70,7 +70,7 @@ class LiveOverlayService : Service() {
         }
         host.removeAllViews()
         val left = panel()
-        left.addView(label("TEAM PLAYERS", 11f, 0xFFFFD04A.toInt(), true))
+        left.addView(label("TEAM PLAYERS", 11f, Color.WHITE, true))
         teams.forEach { team ->
             left.addView(label(team.name, 11f, Color.WHITE, true))
             team.players.forEach { player ->
@@ -78,7 +78,7 @@ class LiveOverlayService : Service() {
             }
         }
         val right = panel()
-        right.addView(label("RANK   TEAM       ALIVE  PTS  ELM", 9f, 0xFFFFD04A.toInt(), true))
+        right.addView(label("RANK   TEAM       ALIVE  PTS  ELM", 9f, Color.WHITE, true))
         teams.sortedByDescending { it.points }.forEachIndexed { rank, team ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -101,7 +101,7 @@ class LiveOverlayService : Service() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(4), dp(8), dp(4))
             setBackgroundColor(0x9907121D.toInt())
-            addView(label("PBC", 18f, 0xFFFFD04A.toInt(), true))
+            addView(label("PBC", 18f, Color.WHITE, true))
             addView(label("UPI 7814244038", 10f, Color.WHITE, true))
         }
         host.addView(brand, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.LEFT).apply {
