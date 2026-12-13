@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import android.util.Base64
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -35,6 +36,7 @@ class MainActivity : Activity() {
     private var candidateReady = false
     private var activeTeamCount = 0
     private var currentMatch = 1
+    private val matchStartPoints = IntArray(16)
     private lateinit var matchStatus: TextView
     private val teamNames = MutableList(16) { "Team %02d".format(it + 1) }
 
@@ -68,6 +70,7 @@ class MainActivity : Activity() {
         currentMatch = scorePreferences.getInt("current_match", 1).coerceAtLeast(1)
         for (index in teamPoints.indices) {
             teamPoints[index] = scorePreferences.getInt("team_$index", 0)
+            matchStartPoints[index] = scorePreferences.getInt("match_start_points_$index", 0)
             teamNames[index] = scorePreferences.getString("team_name_$index", teamNames[index]) ?: teamNames[index]
             var savedPlayerCount = scorePreferences.getInt("player_count_$index", -1)
             for (slot in 0 until 4) {
@@ -144,6 +147,10 @@ class MainActivity : Activity() {
             text = "START NEXT MATCH · KEEP TOTAL POINTS"
             setOnClickListener { startNextMatch() }
         }
+        val matchHistory = Button(this).apply {
+            text = "VIEW MATCH HISTORY · SEPARATE FROM LIVE LEADERBOARD"
+            setOnClickListener { showMatchHistory() }
+        }
         val shareLeaderboard = Button(this).apply {
             text = "SHARE LEADERBOARD"
             setOnClickListener { shareLeaderboard() }
@@ -201,6 +208,7 @@ class MainActivity : Activity() {
         layout.addView(undoPoint)
         layout.addView(matchStatus)
         layout.addView(nextMatch)
+        layout.addView(matchHistory)
         layout.addView(shareLeaderboard)
         layout.addView(finalResult)
         layout.addView(resetPoints)
@@ -303,10 +311,64 @@ class MainActivity : Activity() {
     }
 
     private fun startNextMatch() {
+        if (activeTeamCount == 0) {
+            status.text = "Status: Add teams before starting the next match."
+            return
+        }
+        val completedMatch = currentMatch
+        val historyLines = (0 until activeTeamCount).map { index ->
+            val encodedName = Base64.encodeToString(teamNames[index].toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+            val matchPoints = (teamPoints[index] - matchStartPoints[index]).coerceAtLeast(0)
+            "$encodedName:$matchPoints"
+        }
+        scorePreferences.edit().putString("match_history_$completedMatch", historyLines.joinToString(";")).apply()
+        for (index in teamPoints.indices) {
+            matchStartPoints[index] = teamPoints[index]
+            scorePreferences.edit().putInt("match_start_points_$index", matchStartPoints[index]).apply()
+        }
         currentMatch += 1
         scorePreferences.edit().putInt("current_match", currentMatch).apply()
         matchStatus.text = "CURRENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD"
         status.text = "Status: Match $currentMatch started. All teams' total points are unchanged."
+    }
+
+
+    private fun showMatchHistory() {
+        val history = (1 until currentMatch).mapNotNull { match ->
+            val saved = scorePreferences.getString("match_history_$match", null) ?: return@mapNotNull null
+            val rows = saved.split(";").mapNotNull { item ->
+                val parts = item.split(":", limit = 2)
+                if (parts.size != 2) return@mapNotNull null
+                val name = try {
+                    String(Base64.decode(parts[0], Base64.NO_WRAP), Charsets.UTF_8)
+                } catch (_: Exception) { "Unknown Team" }
+                val points = parts[1].toIntOrNull() ?: 0
+                "$name — $points match points"
+            }
+            "MATCH $match\n" + rows.joinToString("\n")
+        }
+        if (history.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("MATCH HISTORY")
+                .setMessage("No completed match has been saved yet. Match results are saved here only when you tap START NEXT MATCH. This history does not appear on the live leaderboard and does not add points.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        val message = history.joinToString("\n\n")
+        AlertDialog.Builder(this)
+            .setTitle("MATCH HISTORY · NOT LIVE LEADERBOARD")
+            .setMessage(message)
+            .setNeutralButton("SHARE") { _, _ ->
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Punjab BGMI Champions · Match History")
+                    putExtra(Intent.EXTRA_TEXT, "PUNJAB BGMI CHAMPIONS\nMATCH HISTORY\n\n$message\n\nHistory only — live leaderboard and total points are unchanged.")
+                }
+                startActivity(Intent.createChooser(sendIntent, "Share match history"))
+            }
+            .setPositiveButton("CLOSE", null)
+            .show()
     }
 
     private fun confirmResetMatchPoints() {
@@ -321,12 +383,14 @@ class MainActivity : Activity() {
             .setPositiveButton("RESET POINTS") { _, _ ->
                 for (index in teamPoints.indices) {
                     teamPoints[index] = 0
+                    matchStartPoints[index] = 0
                 }
                 currentMatch = 1
                 matchStatus.text = "CURRENT MATCH: 1 · TOTAL POINTS CARRY FORWARD"
                 val editor = scorePreferences.edit().putInt("current_match", currentMatch).remove("last_confirmed_team")
+                for (match in 1..100) editor.remove("match_history_$match")
                 for (index in teamPoints.indices) {
-                    editor.putInt("team_$index", 0)
+                    editor.putInt("team_$index", 0).putInt("match_start_points_$index", 0)
                 }
                 editor.apply()
                 refreshScoreBoard()
@@ -342,16 +406,16 @@ class MainActivity : Activity() {
             .setMessage("This will also remove the team players and points. This cannot be undone.")
             .setNegativeButton("CANCEL", null).setPositiveButton("REMOVE") { _, _ ->
                 for (index in selected until 15) {
-                    teamNames[index] = teamNames[index + 1]; teamPoints[index] = teamPoints[index + 1]; playerCounts[index] = playerCounts[index + 1]
+                    teamNames[index] = teamNames[index + 1]; teamPoints[index] = teamPoints[index + 1]; matchStartPoints[index] = matchStartPoints[index + 1]; playerCounts[index] = playerCounts[index + 1]
                     for (slot in 0 until 4) playerNames[index * 4 + slot] = playerNames[(index + 1) * 4 + slot]
                 }
-                teamNames[15] = "Team 16"; teamPoints[15] = 0; playerCounts[15] = 0
+                teamNames[15] = "Team 16"; teamPoints[15] = 0; matchStartPoints[15] = 0; playerCounts[15] = 0
                 for (slot in 0 until 4) playerNames[60 + slot] = ""
                 activeTeamCount--
                 scorePreferences.edit().remove("last_confirmed_team").apply()
                 val editor = scorePreferences.edit().putInt("active_team_count", activeTeamCount)
                 for (index in 0 until 16) {
-                    editor.putString("team_name_$index", teamNames[index]).putInt("team_$index", teamPoints[index]).putInt("player_count_$index", playerCounts[index])
+                    editor.putString("team_name_$index", teamNames[index]).putInt("team_$index", teamPoints[index]).putInt("match_start_points_$index", matchStartPoints[index]).putInt("player_count_$index", playerCounts[index])
                     for (slot in 0 until 4) { val p = index * 4 + slot; editor.putString("player_name_$p", playerNames[p]) }
                 }
                 editor.apply(); teamAdapter.clear(); teamAdapter.addAll(teamNames.take(activeTeamCount)); teamAdapter.notifyDataSetChanged()
