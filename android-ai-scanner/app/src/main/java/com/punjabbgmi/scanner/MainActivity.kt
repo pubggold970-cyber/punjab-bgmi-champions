@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     private var matchEnded = false
     private var resultScreenSightings = 0
     private var lobbyScreenSightings = 0
+    private val eliminationOrder = mutableListOf<Int>()
     private var candidateFingerprint = ""
     private val activeFeedEvents = mutableSetOf<String>()
     private val pendingFeedSightings = mutableMapOf<String, Int>()
@@ -59,6 +60,7 @@ class MainActivity : Activity() {
             val text = intent?.getStringExtra(CaptureService.EXTRA_OCR_TEXT).orEmpty()
             if (text.isBlank()) return
             recognized.text = text
+            processAutomaticElimination(text)
             processAutomaticMatchLifecycle(text)
             processAutomaticKillFeed(text)
             status.text = "Status: Screen capture active · automatic player-name scan running"
@@ -71,6 +73,8 @@ class MainActivity : Activity() {
         activeTeamCount = scorePreferences.getInt("active_team_count", 0).coerceIn(0, 16)
         currentMatch = scorePreferences.getInt("current_match", 1).coerceAtLeast(1)
         matchEnded = scorePreferences.getBoolean("match_ended", false)
+        val savedEliminations = scorePreferences.getString("elimination_order_$currentMatch", "").orEmpty()
+        eliminationOrder.addAll(savedEliminations.split(",").mapNotNull { it.toIntOrNull() }.filter { it in 0..15 }.distinct())
         for (index in teamPoints.indices) {
             teamPoints[index] = scorePreferences.getInt("team_$index", 0)
             matchStartPoints[index] = scorePreferences.getInt("match_start_points_$index", 0)
@@ -353,6 +357,33 @@ class MainActivity : Activity() {
         status.text = "Status: Final result ready to share. Points have not been changed."
     }
 
+    // Map an OCR elimination banner to exactly one registered team/player.
+    private fun processAutomaticElimination(text: String) {
+        if (activeTeamCount == 0) return
+        val normalized = text.lowercase()
+        if (!normalized.contains("eliminated") && !normalized.contains("elimination")) return
+        val matches = (0 until activeTeamCount).filter { team ->
+            val tn = teamNames[team].trim()
+            (tn.length >= 3 && normalized.contains(tn.lowercase())) ||
+                (0 until playerCounts[team]).any { slot ->
+                    val pn = playerNames[team * 4 + slot].trim()
+                    pn.length >= 3 && normalized.contains(pn.lowercase())
+                }
+        }
+        if (matches.size != 1) return
+        val team = matches.single()
+        if (team in eliminationOrder) return
+        eliminationOrder.add(team)
+        val position = (activeTeamCount - eliminationOrder.size + 1).coerceAtLeast(1)
+        scorePreferences.edit()
+            .putString("elimination_order_$currentMatch", eliminationOrder.joinToString(","))
+            .putInt("eliminated_rank_${currentMatch}_$team", position)
+            .putInt("last_eliminated_team", team)
+            .putInt("last_eliminated_rank", position)
+            .apply()
+        candidate.text = "ELIMINATED · #$position ${teamNames[team]}"
+        refreshScoreBoard()
+    }
     // Detect strong BGMI result/lobby screen signals so match history and
     // match transitions do not require organizer button presses.
     private fun processAutomaticMatchLifecycle(text: String) {
@@ -568,7 +599,11 @@ class MainActivity : Activity() {
         for (index in teamPoints.indices) {
             matchStartPoints[index] = teamPoints[index]
         }
+        eliminationOrder.clear()
         val editor = scorePreferences.edit()
+            .remove("elimination_order_$currentMatch")
+            .remove("last_eliminated_team")
+            .remove("last_eliminated_rank")
             .putBoolean("match_ended", false)
             .remove("last_confirmed_team")
             .remove("last_confirmed_player")
