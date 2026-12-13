@@ -124,7 +124,7 @@ class CaptureService : Service() {
                 if (text.isNotBlank() && text != lastRecognizedText) {
                     lastRecognizedText = text
                     Log.d(TAG, "OCR_TEXT: $text")
-                    updateNotification("OCR reading screen · text detected")
+                    sendBroadcast(Intent(ACTION_OCR_TEXT).apply {\n                        setPackage(packageName)\n                        putExtra(EXTRA_OCR_TEXT, text)\n                    })\n                    updateNotification("OCR reading screen · text detected")
                 }
             }
             .addOnFailureListener { error ->
@@ -179,7 +179,7 @@ class CaptureService : Service() {
 
     companion object {
         const val EXTRA_RESULT_CODE = "capture_result_code"
-        const val EXTRA_RESULT_DATA = "capture_result_data"
+        const val EXTRA_RESULT_DATA = "capture_result_data"\n        const val ACTION_OCR_TEXT = "com.punjabbgmi.scanner.OCR_TEXT"\n        const val EXTRA_OCR_TEXT = "ocr_text"
         private const val CHANNEL_ID = "bgmi_capture"
         private const val NOTIFICATION_ID = 31
         private const val OCR_INTERVAL_MS = 900L
