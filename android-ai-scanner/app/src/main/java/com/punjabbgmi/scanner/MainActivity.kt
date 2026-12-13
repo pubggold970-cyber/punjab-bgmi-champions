@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var playerNamesPanel: TextView
     private lateinit var teamAdapter: ArrayAdapter<String>
     private val requestCode = 701
+    private var autoCaptureRequestLaunched = false
     private val teamPoints = IntArray(16)
     private val playerNames = MutableList(64) { "" }
     private val playerKills = IntArray(64)
@@ -93,7 +94,7 @@ class MainActivity : Activity() {
         status = label("Status: Not started. Start capture and approve Android's screen-sharing prompt.", 16f)
         val start = Button(this).apply {
             text = "START SCREEN CAPTURE"
-            setOnClickListener { if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this@MainActivity)) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName))); status.text = "Allow display over other apps, then tap START SCREEN CAPTURE again." } else { startActivityForResult(manager.createScreenCaptureIntent(), requestCode) } }
+            setOnClickListener { requestScreenCapture(manager) }
         }
         val stop = Button(this).apply {
             text = "STOP CAPTURE"
@@ -224,8 +225,30 @@ class MainActivity : Activity() {
         layout.addView(bottomStatsRow)
         layout.addView(note)
         setContentView(ScrollView(this).apply { addView(layout) })
+
+        // Start the permission flow automatically when the app opens. Android still
+        // requires the user to approve screen sharing for each capture session.
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            status.text = "Allow display over other apps once; screen capture will start automatically when you return."
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
+        } else {
+            requestScreenCapture(manager)
+        }
     }
 
+    private fun requestScreenCapture(manager: MediaProjectionManager) {
+        if (autoCaptureRequestLaunched) return
+        autoCaptureRequestLaunched = true
+        startActivityForResult(manager.createScreenCaptureIntent(), requestCode)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!autoCaptureRequestLaunched && Build.VERSION.SDK_INT >= 23 && Settings.canDrawOverlays(this)) {
+            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            requestScreenCapture(manager)
+        }
+    }
 
     private fun addTeam() {
         if (activeTeamCount >= 16) {
