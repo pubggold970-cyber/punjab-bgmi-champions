@@ -198,10 +198,8 @@ class MainActivity : Activity() {
             status.text = "Status: Maximum 4 players per team."
             return
         }
-        playerCounts[teamIndex]++
-        scorePreferences.edit().putInt("player_count_$teamIndex", playerCounts[teamIndex]).apply()
-        showEditPlayersDialog()
-        refreshPlayerNames()
+        // Do not increase the saved roster until a non-empty player name is saved.
+        showEditPlayersDialog(addNewPlayer = true)
     }
 
     private fun showRenameTeamDialog() {
@@ -231,10 +229,11 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun showEditPlayersDialog() {
+    private fun showEditPlayersDialog(addNewPlayer: Boolean = false) {
         if (activeTeamCount == 0) return
         val teamIndex = teamSpinner.selectedItemPosition
-        val fields = (0 until playerCounts[teamIndex]).map { slot ->
+        val fieldCount = (playerCounts[teamIndex] + if (addNewPlayer) 1 else 0).coerceAtMost(4)
+        val fields = (0 until fieldCount).map { slot ->
             EditText(this).apply {
                 hint = "Player ${slot + 1} name"
                 setSingleLine(true)
@@ -251,6 +250,10 @@ class MainActivity : Activity() {
             .setView(form)
             .setNegativeButton("CANCEL", null)
             .setPositiveButton("SAVE") { _, _ ->
+                if (addNewPlayer && fields.last().text.toString().trim().isEmpty()) {
+                    status.text = "Status: Enter the new player's name before saving."
+                    return@setPositiveButton
+                }
                 val editor = scorePreferences.edit()
                 fields.forEachIndexed { slot, field ->
                     val index = teamIndex * 4 + slot
@@ -258,9 +261,11 @@ class MainActivity : Activity() {
                     playerNames[index] = name
                     editor.putString("player_name_$index", name)
                 }
+                if (addNewPlayer) playerCounts[teamIndex] = fieldCount
                 editor.putInt("player_count_$teamIndex", playerCounts[teamIndex])
                 editor.apply()
                 refreshPlayerNames()
+                refreshScoreBoard()
                 status.text = "Status: Player names saved for ${teamNames[teamIndex]}."
             }
             .show()
