@@ -345,12 +345,12 @@ class MainActivity : Activity() {
     private fun loadConfirmedFeedEvents() {
         confirmedFeedEvents.clear()
         val saved = scorePreferences.getString("confirmed_feed_events_$currentMatch", "").orEmpty()
-        if (saved.isNotBlank()) confirmedFeedEvents.addAll(saved.split("\\n").filter { it.isNotBlank() })
+        if (saved.isNotBlank()) confirmedFeedEvents.addAll(saved.split("\n").filter { it.isNotBlank() })
     }
 
     private fun saveConfirmedFeedEvents() {
         scorePreferences.edit()
-            .putString("confirmed_feed_events_$currentMatch", confirmedFeedEvents.joinToString("\\n"))
+            .putString("confirmed_feed_events_$currentMatch", confirmedFeedEvents.joinToString("\n"))
             .apply()
     }
 
