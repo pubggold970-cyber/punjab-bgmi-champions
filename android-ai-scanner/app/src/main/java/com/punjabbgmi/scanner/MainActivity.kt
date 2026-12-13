@@ -434,7 +434,15 @@ class MainActivity : Activity() {
         val historyLines = (0 until activeTeamCount).map { index ->
             val encodedName = Base64.encodeToString(teamNames[index].toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
             val matchPoints = (teamPoints[index] - matchStartPoints[index]).coerceAtLeast(0)
-            "$encodedName:$matchPoints"
+            val playerRows = (0 until playerCounts[index]).mapNotNull { slot ->
+                val playerIndex = index * 4 + slot
+                val playerName = playerNames[playerIndex].trim()
+                if (playerName.isBlank()) null else {
+                    val encodedPlayer = Base64.encodeToString(playerName.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                    "$encodedPlayer~${playerMatchKills[playerIndex]}"
+                }
+            }
+            "$encodedName:$matchPoints:${playerRows.joinToString(",")}"
         }
         scorePreferences.edit().putString(key, historyLines.joinToString(";")).apply()
         return true
@@ -493,13 +501,24 @@ class MainActivity : Activity() {
         val history = (1..currentMatch).mapNotNull { match ->
             val saved = scorePreferences.getString("match_history_$match", null) ?: return@mapNotNull null
             val rows = saved.split(";").mapNotNull { item ->
-                val parts = item.split(":", limit = 2)
-                if (parts.size != 2) return@mapNotNull null
+                val parts = item.split(":", limit = 3)
+                if (parts.size < 2) return@mapNotNull null
                 val name = try {
                     String(Base64.decode(parts[0], Base64.NO_WRAP), Charsets.UTF_8)
                 } catch (_: Exception) { "Unknown Team" }
                 val points = parts[1].toIntOrNull() ?: 0
-                "$name — $points match points"
+                val playerRows = if (parts.size >= 3 && parts[2].isNotBlank()) {
+                    parts[2].split(",").mapNotNull { playerRow ->
+                        val playerParts = playerRow.split("~", limit = 2)
+                        if (playerParts.size != 2) return@mapNotNull null
+                        val playerName = try {
+                            String(Base64.decode(playerParts[0], Base64.NO_WRAP), Charsets.UTF_8)
+                        } catch (_: Exception) { "Unknown Player" }
+                        val kills = playerParts[1].toIntOrNull() ?: 0
+                        "   • $playerName — $kills kills"
+                    }
+                } else emptyList()
+                (listOf("$name — $points match points") + playerRows).joinToString("\n")
             }
             "MATCH $match\n" + rows.joinToString("\n")
         }
