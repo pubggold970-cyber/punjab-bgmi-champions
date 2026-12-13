@@ -48,28 +48,8 @@ class MainActivity : Activity() {
             val text = intent?.getStringExtra(CaptureService.EXTRA_OCR_TEXT).orEmpty()
             if (text.isBlank()) return
             recognized.text = text
-            val possibleLine = text.split("|", "\n")
-                .map { it.trim() }
-                .firstOrNull { line ->
-                    val lower = line.lowercase()
-                    listOf("killed", "eliminated", "knocked", "knockout", "finished")
-                        .any { keyword -> lower.contains(keyword) }
-                }
-            if (possibleLine != null) {
-                candidateFingerprint = normalizeFeedEvent(possibleLine)
-                if (candidateFingerprint in confirmedFeedEvents) {
-                    candidate.text = "DUPLICATE FEED IGNORED — already confirmed in Match $currentMatch:\n$possibleLine"
-                    candidateReady = false
-                } else {
-                    candidate.text = "Possible kill-feed text (manual check required):\n$possibleLine"
-                    candidateReady = true
-                }
-            } else {
-                candidateFingerprint = ""
-                candidate.text = "No clear kill-feed wording found. BGMI may show names and weapon icons without these words."
-                candidateReady = false
-            }
-            status.text = "Status: Screen capture active · OCR text received"
+            processAutomaticKillFeed(text)
+            status.text = "Status: Screen capture active · automatic player-name scan running"
         }
     }
 
@@ -100,7 +80,7 @@ class MainActivity : Activity() {
             setPadding(24, 32, 24, 24)
             setBackgroundColor(0xFF071321.toInt())
         }
-        val title = label("PUNJAB BGMI CHAMPIONS\n16-TEAM KILL REVIEW", 21f, 0xFFF3C45B.toInt())
+        val title = label("PUNJAB BGMI CHAMPIONS\nAUTO KILL SCANNER", 21f, 0xFFF3C45B.toInt())
         status = label("Status: Not started. Start capture and approve Android's screen-sharing prompt.", 16f)
         val start = Button(this).apply {
             text = "START SCREEN CAPTURE"
@@ -114,7 +94,7 @@ class MainActivity : Activity() {
             }
         }
         recognized = panel("Waiting for screen text…")
-        candidate = panel("No candidate yet. OCR text will appear here for review.")
+        candidate = panel("Automatic mode: add player names for every team. Confirm button is not used.")
         teamAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, teamNames.take(activeTeamCount).toMutableList())
         teamSpinner = Spinner(this).apply {
             adapter = teamAdapter
@@ -179,47 +159,18 @@ class MainActivity : Activity() {
             text = "RESET TOURNAMENT POINTS"
             setOnClickListener { confirmResetMatchPoints() }
         }
-        val confirm = Button(this).apply {
-            text = "CONFIRM 1 KILL (+1 POINT)"
-            setOnClickListener {
-                if (matchEnded) {
-                    status.text = "Status: This match has ended. Start the next match before adding more points."
-                } else if (!candidateReady) {
-                    status.text = "Status: No possible kill-feed text to review yet."
-                } else {
-                    if (activeTeamCount == 0 || teamSpinner.selectedItemPosition < 0) {
-                        status.text = "Status: Add a team first."
-                        return@setOnClickListener
-                    }
-                    val selected = teamSpinner.selectedItemPosition
-                    if (candidateFingerprint.isBlank() || candidateFingerprint in confirmedFeedEvents) {
-                        candidateReady = false
-                        status.text = "Status: Duplicate or invalid feed line blocked. No point added."
-                        return@setOnClickListener
-                    }
-                    confirmedFeedEvents.add(candidateFingerprint)
-                    saveConfirmedFeedEvents()
-                    teamPoints[selected] += 1
-                    scorePreferences.edit().putInt("team_$selected", teamPoints[selected]).putInt("last_confirmed_team", selected).apply()
-                    refreshScoreBoard()
-                    candidateReady = false
-                    status.text = "Status: 1 kill manually confirmed for ${teamNames[selected]}. Review a new feed before confirming again."
-                }
-            }
-        }
         scoreBoard = panel("")
         refreshScoreBoard()
         refreshPlayerNames()
-        val note = label("Scores are saved on this phone and remain after closing/reopening the app. Important: OCR suggestions are not verified kills. Confirm only after checking the BGMI screen/replay. Clearing app data or reinstalling may erase saved scores.", 13f)
+        val note = label("AUTO MODE: A point is added when OCR reads at least two registered player names on one kill-feed line. The first name is treated as the killer. Test in a room match: OCR can misread names or order. Clearing app data or reinstalling may erase saved scores.", 13f)
         layout.addView(title)
         layout.addView(status)
         layout.addView(start)
         layout.addView(stop)
         layout.addView(label("LATEST SCREEN TEXT · ON-DEVICE OCR", 14f, 0xFFF3C45B.toInt()))
         layout.addView(recognized)
-        layout.addView(label("POSSIBLE KILL-FEED REVIEW", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(label("AUTOMATIC KILL DETECTION LOG", 14f, 0xFFF3C45B.toInt()))
         layout.addView(candidate)
-        layout.addView(label("SELECT THE TEAM THAT GOT THE KILL", 14f, 0xFFF3C45B.toInt()))
         layout.addView(addTeam)
         layout.addView(teamSpinner)
         layout.addView(renameTeam)
@@ -229,7 +180,6 @@ class MainActivity : Activity() {
         layout.addView(addPlayer)
         layout.addView(editPlayers)
         layout.addView(removePlayer)
-        layout.addView(confirm)
         layout.addView(undoPoint)
         layout.addView(matchStatus)
         layout.addView(nextMatch)
@@ -334,6 +284,48 @@ class MainActivity : Activity() {
         }
         startActivity(Intent.createChooser(sendIntent, "Share final tournament result"))
         status.text = "Status: Final result ready to share. Points have not been changed."
+    }
+
+    private fun processAutomaticKillFeed(text: String) {
+        if (matchEnded || activeTeamCount == 0) return
+        val roster = mutableListOf<Pair<String, Int>>()
+        for (team in 0 until activeTeamCount) {
+            for (slot in 0 until playerCounts[team]) {
+                val name = playerNames[team * 4 + slot].trim()
+                if (name.length >= 3) roster.add(name to team)
+            }
+        }
+        if (roster.size < 2) {
+            candidate.text = "AUTO SCAN WAITING: Add at least 2 player names to identify killer and victim."
+            return
+        }
+        val lines = text.split("|", "\n").map { it.trim() }.filter { it.isNotBlank() }
+        var detected = false
+        for (line in lines) {
+            val lower = line.lowercase()
+            val matches = roster.mapNotNull { (name, team) ->
+                val index = lower.indexOf(name.lowercase())
+                if (index >= 0) Triple(index, name, team) else null
+            }.distinctBy { it.second.lowercase() }.sortedBy { it.first }
+            if (matches.size < 2) continue
+            val killer = matches[0]
+            val victim = matches[1]
+            if (killer.second.equals(victim.second, ignoreCase = true)) continue
+            val fingerprint = normalizeFeedEvent("${killer.second} > ${victim.second}")
+            if (fingerprint in confirmedFeedEvents) continue
+            confirmedFeedEvents.add(fingerprint)
+            saveConfirmedFeedEvents()
+            teamPoints[killer.third] += 1
+            scorePreferences.edit()
+                .putInt("team_${killer.third}", teamPoints[killer.third])
+                .apply()
+            refreshScoreBoard()
+            candidate.text = "AUTO +1: ${killer.second} ( ${teamNames[killer.third]} ) → ${victim.second}"
+            detected = true
+        }
+        if (!detected && candidate.text.toString().startsWith("AUTO +1:").not()) {
+            candidate.text = "Scanning kill feed… Waiting for two registered player names on the same OCR line."
+        }
     }
 
     private fun normalizeFeedEvent(line: String): String =
