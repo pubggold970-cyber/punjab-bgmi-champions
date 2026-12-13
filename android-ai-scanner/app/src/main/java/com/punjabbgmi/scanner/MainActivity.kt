@@ -477,14 +477,13 @@ class MainActivity : Activity() {
                 }
                 currentMatch = 1
                 matchEnded = false
-                confirmedFeedEvents.clear()
+                activeFeedEvents.clear()
                 candidateFingerprint = ""
                 candidateReady = false
                 matchStatus.text = "CURRENT MATCH: 1 · TOTAL POINTS CARRY FORWARD"
                 val editor = scorePreferences.edit().putInt("current_match", currentMatch).putBoolean("match_ended", false).remove("last_confirmed_team")
                 for (match in 1..100) {
                     editor.remove("match_history_$match")
-                    editor.remove("confirmed_feed_events_$match")
                 }
                 for (index in teamPoints.indices) {
                     editor.putInt("team_$index", 0).putInt("match_start_points_$index", 0)
