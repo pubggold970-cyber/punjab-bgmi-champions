@@ -144,6 +144,10 @@ class MainActivity : Activity() {
             text = "START NEXT MATCH · KEEP TOTAL POINTS"
             setOnClickListener { startNextMatch() }
         }
+        val shareLeaderboard = Button(this).apply {
+            text = "SHARE LEADERBOARD"
+            setOnClickListener { shareLeaderboard() }
+        }
         val resetPoints = Button(this).apply {
             text = "RESET TOURNAMENT POINTS"
             setOnClickListener { confirmResetMatchPoints() }
@@ -193,6 +197,7 @@ class MainActivity : Activity() {
         layout.addView(undoPoint)
         layout.addView(matchStatus)
         layout.addView(nextMatch)
+        layout.addView(shareLeaderboard)
         layout.addView(resetPoints)
         layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
         layout.addView(scoreBoard)
@@ -236,6 +241,31 @@ class MainActivity : Activity() {
             .apply()
         refreshScoreBoard()
         status.text = "Status: Last point removed from " + teamNames[lastTeam] + "."
+    }
+
+    private fun shareLeaderboard() {
+        if (activeTeamCount == 0) {
+            status.text = "Status: Add teams before sharing the leaderboard."
+            return
+        }
+        val lines = (0 until activeTeamCount)
+            .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenBy { it })
+            .mapIndexed { rank, index ->
+                val roster = (0 until playerCounts[index])
+                    .mapNotNull { slot -> playerNames[index * 4 + slot].takeIf { it.isNotBlank() } }
+                val playerText = if (roster.isEmpty()) "" else " | " + roster.joinToString(", ")
+                "${rank + 1}. ${teamNames[index]} — ${teamPoints[index]} points$playerText"
+            }
+        val message = "PUNJAB BGMI CHAMPIONS\nMATCH $currentMatch · OVERALL LEADERBOARD\n\n" +
+            lines.joinToString("\n") +
+            "\n\nScoring: 1 Kill = 1 Point"
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Punjab BGMI Champions Leaderboard")
+            putExtra(Intent.EXTRA_TEXT, message)
+        }
+        startActivity(Intent.createChooser(sendIntent, "Share leaderboard"))
+        status.text = "Status: Leaderboard ready to share."
     }
 
     private fun startNextMatch() {
