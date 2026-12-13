@@ -35,10 +35,11 @@ async function loadBoard(){
  const eliminated=new Map((elimData?.teams||[]).filter(t=>t.eliminated&&t.elimination_rank).map(t=>[Number(t.team_no),Number(t.elimination_rank)]));
  const {data:playerRows,error:playerError}=await client.from("team_players").select("team_id,player_name,player_slot").order("player_slot");
  if(playerError){statusEl.textContent="Team names loaded; player roster unavailable: "+playerError.message;}
- const playerMap=new Map();for(const p of playerRows||[]){if(!playerMap.has(p.team_id))playerMap.set(p.team_id,[]);playerMap.get(p.team_id).push(p.player_name);}
+ const playerMap=new Map();for(const p of playerRows||[]){if(!playerMap.has(p.team_id))playerMap.set(p.team_id,[]);playerMap.get(p.team_id).push(p);}
+ const playerStats=new Map((elimData?.player_stats||[]).map(p=>[Number(p.team_no)+"|"+String(p.player_name||"").toLocaleLowerCase(),p]));
 
  if(!data?.length){board.innerHTML='<tr><td colspan="6" class="muted">No team records found yet.</td></tr>';statusEl.textContent="Connected · waiting for match results";return;}
- board.innerHTML=data.map((t,i)=>{const er=eliminated.get(Number(t.team_no));return '<tr class="'+(er?'eliminated-row':'')+'"><td class="rank">#'+(i+1)+'</td><td><b>'+esc(t.team_name)+'</b>'+((playerMap.get(t.team_id)||[]).length?'<span class="roster-names">Players: '+(playerMap.get(t.team_id)||[]).map(esc).join(" · ")+'</span>':'')+(er?'<span class="elim-tag">ELIMINATED #'+er+'</span>':'')+'</td><td class="num">'+Number(t.total_kills||0)+'</td><td class="num"><b>'+Number(t.total_points||0)+'</b></td><td class="num">'+(t.latest_placement?'#'+Number(t.latest_placement):'—')+'</td><td class="num">'+Number(t.matches_played||0)+'</td></tr>'}).join("");
+ board.innerHTML=data.map((t,i)=>{const er=eliminated.get(Number(t.team_no));const roster=(playerMap.get(t.team_id)||[]).map(p=>{const s=playerStats.get(Number(t.team_no)+"|"+String(p.player_name||"").toLocaleLowerCase());return esc(p.player_name)+" · "+Number(s?.match_kills||0)+" match / "+Number(s?.total_kills||0)+" total"});return '<tr class="'+(er?'eliminated-row':'')+'"><td class="rank">#'+(i+1)+'</td><td><b>'+esc(t.team_name)+'</b>'+(roster.length?'<span class="roster-names">Players: '+roster.join(" · ")+'</span>':'')+(er?'<span class="elim-tag">ELIMINATED #'+er+'</span>':'')+'</td><td class="num">'+Number(t.total_kills||0)+'</td><td class="num"><b>'+Number(t.total_points||0)+'</b></td><td class="num">'+(t.latest_placement?'#'+Number(t.latest_placement):'—')+'</td><td class="num">'+Number(t.matches_played||0)+'</td></tr>'}).join("");
  statusEl.textContent="● Live database connected · standings updated";
 }
 const refreshBoard=document.getElementById("refreshBoard");
