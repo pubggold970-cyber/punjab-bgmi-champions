@@ -136,6 +136,10 @@ class MainActivity : Activity() {
             text = "UNDO LAST POINT"
             setOnClickListener { undoLastPoint() }
         }
+        val resetPoints = Button(this).apply {
+            text = "RESET MATCH POINTS"
+            setOnClickListener { confirmResetMatchPoints() }
+        }
         val confirm = Button(this).apply {
             text = "CONFIRM 1 KILL (+1 POINT)"
             setOnClickListener {
@@ -179,6 +183,7 @@ class MainActivity : Activity() {
         layout.addView(removePlayer)
         layout.addView(confirm)
         layout.addView(undoPoint)
+        layout.addView(resetPoints)
         layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
         layout.addView(scoreBoard)
         layout.addView(note)
@@ -221,6 +226,30 @@ class MainActivity : Activity() {
             .apply()
         refreshScoreBoard()
         status.text = "Status: Last point removed from " + teamNames[lastTeam] + "."
+    }
+
+    private fun confirmResetMatchPoints() {
+        if (activeTeamCount == 0) {
+            status.text = "Status: No teams added yet."
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Reset all match points?")
+            .setMessage("All teams' points will become 0. Team names and player names will stay saved. This cannot be undone.")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("RESET POINTS") { _, _ ->
+                for (index in teamPoints.indices) {
+                    teamPoints[index] = 0
+                }
+                val editor = scorePreferences.edit().remove("last_confirmed_team")
+                for (index in teamPoints.indices) {
+                    editor.putInt("team_$index", 0)
+                }
+                editor.apply()
+                refreshScoreBoard()
+                status.text = "Status: All match points reset. Team and player names are saved."
+            }
+            .show()
     }
 
     private fun removeSelectedTeam() {
