@@ -614,7 +614,44 @@ class MainActivity : Activity() {
             awarded++
         }
         refreshScoreBoard()
+        syncLiveSnapshotToCloud()
         if (awarded > 1) candidate.text = "AUTO +$awarded: Multiple new kill-feed rows detected. Check OCR text for accuracy."
+    }
+
+    private fun syncLiveSnapshotToCloud() {
+        val token = scorePreferences.getString("cloud_sync_key", "").orEmpty().trim()
+        if (token.isBlank() || activeTeamCount == 0) return
+        val day = scorePreferences.getInt("cloud_day", 1).coerceIn(1, 3)
+        val match = scorePreferences.getInt("cloud_match", currentMatch).coerceIn(1, 10)
+        val teamRows = JSONArray()
+        val points = (0 until activeTeamCount).map { i -> (teamPoints[i] - matchStartPoints[i]).coerceAtLeast(0) }
+        val ranked = (0 until activeTeamCount).sortedWith(compareByDescending<Int> { points[it] }.thenBy { it })
+        val placements = IntArray(activeTeamCount)
+        ranked.forEachIndexed { rank, teamIndex -> placements[teamIndex] = rank + 1 }
+        for (i in 0 until activeTeamCount) {
+            teamRows.put(JSONObject().put("team_no", i + 1).put("team_name", teamNames[i])
+                .put("kills", points[i]).put("placement", placements[i]))
+        }
+        val payload = JSONObject().put("day_no", day).put("match_no", match)
+            .put("match_status", "live").put("teams", teamRows).put("events", JSONArray()).toString()
+        thread(name = "pbcc-cloud-live-snapshot") {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbcc-admin-sync").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 12000; readTimeout = 12000; doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer $token")
+                }
+                connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299 || !body.contains("\"ok\":true")) {
+                    runOnUiThread { status.text = "Live leaderboard sync failed ($code). Points remain saved on this phone." }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Live points saved on this phone; cloud sync unavailable: ${e.message}" }
+            } finally { connection?.disconnect() }
+        }
     }
 
     private fun normalizeFeedEvent(line: String): String =
