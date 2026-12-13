@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,7 @@ class MainActivity : Activity() {
     private lateinit var scoreBoard: TextView
     private val requestCode = 701
     private val teamPoints = IntArray(16)
+    private lateinit var scorePreferences: SharedPreferences
     private var candidateReady = false
     private val teamNames = (1..16).map { "Team %02d".format(it) }
 
@@ -51,6 +53,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        scorePreferences = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
+        for (index in teamPoints.indices) {
+            teamPoints[index] = scorePreferences.getInt("team_$index", 0)
+        }
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -83,6 +89,7 @@ class MainActivity : Activity() {
                 } else {
                     val selected = teamSpinner.selectedItemPosition
                     teamPoints[selected] += 1
+                    scorePreferences.edit().putInt("team_$selected", teamPoints[selected]).apply()
                     refreshScoreBoard()
                     candidateReady = false
                     status.text = "Status: 1 kill manually confirmed for ${teamNames[selected]}. Review a new feed before confirming again."
@@ -91,7 +98,7 @@ class MainActivity : Activity() {
         }
         scoreBoard = panel("")
         refreshScoreBoard()
-        val note = label("Important: OCR suggestions are not verified kills. Confirm only after checking the BGMI screen/replay. Points are temporary on this screen and reset when the app closes.", 13f)
+        val note = label("Scores are saved on this phone and remain after closing/reopening the app. Important: OCR suggestions are not verified kills. Confirm only after checking the BGMI screen/replay. Clearing app data or reinstalling may erase saved scores.", 13f)
         layout.addView(title)
         layout.addView(status)
         layout.addView(start)
