@@ -479,7 +479,10 @@ class MainActivity : Activity() {
         for (index in teamPoints.indices) {
             matchStartPoints[index] = teamPoints[index]
         }
-        val editor = scorePreferences.edit().putBoolean("match_ended", false)
+        val editor = scorePreferences.edit()
+            .putBoolean("match_ended", false)
+            .remove("last_confirmed_team")
+            .remove("last_confirmed_player")
         for (index in teamPoints.indices) {
             editor.putInt("match_start_points_$index", matchStartPoints[index])
         }
@@ -490,8 +493,11 @@ class MainActivity : Activity() {
         currentMatch += 1
         matchEnded = false
         activeFeedEvents.clear()
+        pendingFeedSightings.clear()
+        missingFeedSightings.clear()
         candidateFingerprint = ""
         candidateReady = false
+        candidate.text = "New match started. Waiting for fresh kill-feed rows."
         editor.putInt("current_match", currentMatch).apply()
         matchStatus.text = "CURRENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD"
         status.text = "Status: Match $currentMatch started. Previous match saved separately; total points unchanged."
