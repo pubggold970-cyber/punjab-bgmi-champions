@@ -23,7 +23,7 @@ document.getElementById('grid').innerHTML=out.map((t,i)=>{const rank=places.get(
 function read(){}
 function renderNeutral(){
  document.getElementById('kills').textContent='0';
- document.getElementById('teams').textContent='16/16';
+ document.getElementById('teams').textContent=rows.length+'/'+rows.length;
  document.getElementById('active').textContent='16';
  document.getElementById('grid').innerHTML=Array.from({length:16},(_,i)=>'<div class="team"><span class="rank">'+String(i+1).padStart(2,'0')+'</span><span class="teamname"><span class="teamlabel">Team '+String(i+1).padStart(2,'0')+'</span><span class="status-bars">'+Array.from({length:4},()=>'<i class="status-bar neutral"></i>').join('')+'</span></span><span class="num">0</span><span class="num points">0</span></div>').join('');
 }
@@ -38,11 +38,11 @@ async function readCloud(){
   cloudMode=true;
   const live=data.match?.status==='live';
   const incoming=data.teams.slice().sort((a,b)=>Number(a.team_no)-Number(b.team_no));
-  const rows=Array.from({length:16},(_,i)=>{const found=incoming.find(t=>Number(t.team_no)===i+1)||{};return {...found,team_no:i+1,team_name:live?(found.team_name||('Team '+String(i+1).padStart(2,'0'))):('Team '+String(i+1).padStart(2,'0')),kills:live?Number(found.kills||0):0,points:live?Number(found.points??found.kills??0):0,placement:live?(Number(found.placement)||i+1):i+1}});
+  const rows=incoming.map((found,i)=>({...found,team_no:Number(found.team_no),team_name:live?(found.team_name||('Team '+String(i+1).padStart(2,'0'))):('Team '+String(i+1).padStart(2,'0')),kills:live?Number(found.kills||0):0,points:live?Number(found.points??found.kills??0):0,placement:live?(Number(found.placement)||i+1):i+1}));
   const total=live?rows.reduce((n,t)=>n+Number(t.kills||0),0):0;
   document.getElementById('kills').textContent=total;
   document.getElementById('teams').textContent='16/16';
-  document.getElementById('active').textContent=live?rows.filter(t=>!t.eliminated).length:16;
+  document.getElementById('active').textContent=live?rows.filter(t=>!t.eliminated).length:rows.length;
   const states=new Map(rows.map(t=>[Number(t.team_no),[live?'alive':'neutral',live?'alive':'neutral',live?'alive':'neutral',live?'alive':'neutral']])),fallbackSlots=new Map();
   if(live)for(const e of (Array.isArray(data.events)?data.events:[])){
    const teamNo=Number(e.team_no),name=String(e.victim_name||'');if(!states.has(teamNo)||!name)continue;
