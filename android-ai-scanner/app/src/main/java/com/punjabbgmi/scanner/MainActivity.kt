@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     private lateinit var teamAdapter: ArrayAdapter<String>
     private val requestCode = 701
     private var autoCaptureRequestLaunched = false
+    private var overlayStartPending = true
+    private var overlayRunning = false
     private val teamPoints = IntArray(16)
     private val playerNames = MutableList(64) { "" }
     private val playerKills = IntArray(64)
@@ -116,6 +118,27 @@ class MainActivity : Activity() {
             setOnClickListener {
                 stopService(Intent(this@MainActivity, CaptureService::class.java))
                 status.text = "Status: Stopped"
+            }
+        }
+        val showOverlay = Button(this).apply {
+            text = "SHOW FLOATING LEADERBOARD"
+            setOnClickListener {
+                overlayStartPending = true
+                if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this@MainActivity)) {
+                    status.text = "Allow display over other apps, then return here."
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
+                } else {
+                    startFloatingOverlay()
+                }
+            }
+        }
+        val hideOverlay = Button(this).apply {
+            text = "HIDE FLOATING LEADERBOARD"
+            setOnClickListener {
+                overlayStartPending = false
+                stopService(Intent(this@MainActivity, LiveOverlayService::class.java))
+                overlayRunning = false
+                status.text = "Status: Floating leaderboard hidden."
             }
         }
         recognized = panel("Waiting for screen text…")
@@ -202,6 +225,8 @@ class MainActivity : Activity() {
         layout.addView(status)
         layout.addView(start)
         layout.addView(stop)
+        layout.addView(showOverlay)
+        layout.addView(hideOverlay)
         layout.addView(label("LATEST SCREEN TEXT · ON-DEVICE OCR", 14f, 0xFFF3C45B.toInt()))
         layout.addView(recognized)
         layout.addView(label("AUTOMATIC KILL DETECTION LOG", 14f, 0xFFF3C45B.toInt()))
@@ -289,9 +314,30 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (overlayStartPending && Build.VERSION.SDK_INT >= 23 && Settings.canDrawOverlays(this)) {
+            startFloatingOverlay()
+        }
         if (!autoCaptureRequestLaunched && Build.VERSION.SDK_INT >= 23 && Settings.canDrawOverlays(this)) {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             requestScreenCapture(manager)
+        }
+    }
+
+    private fun startFloatingOverlay() {
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            overlayStartPending = true
+            status.text = "Status: Allow display over other apps first."
+            return
+        }
+        if (overlayRunning) return
+        try {
+            startService(Intent(this, LiveOverlayService::class.java))
+            overlayRunning = true
+            overlayStartPending = false
+            status.text = "Status: Floating leaderboard started. Open BGMI Spectator Mode."
+        } catch (error: Exception) {
+            overlayRunning = false
+            status.text = "Status: Could not start floating leaderboard: ${error.message ?: "unknown error"}"
         }
     }
 
