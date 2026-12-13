@@ -91,15 +91,6 @@ class LiveOverlayService : Service() {
             leftMargin = dp(7); topMargin = dp(5)
         })
 
-        val header = panel(0xCC071A42.toInt()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(label("TEAMS  $count", 12f, Color.WHITE, true))
-            addView(label("   MATCH  $currentMatch", 12f, 0xFFFFD447.toInt(), true))
-        }
-        host.addView(header, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.LEFT).apply {
-            leftMargin = dp(92); topMargin = dp(14)
-        })
-
         val left = panel(0xCC071A42.toInt())
         left.addView(label("TEAM PLAYERS  ·  MATCH KILLS", 10f, 0xFFFFD447.toInt(), true))
         teams.forEach { team ->
