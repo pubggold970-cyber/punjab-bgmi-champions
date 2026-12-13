@@ -121,14 +121,18 @@ class CaptureService : Service() {
                     .filter { it.isNotBlank() }
                     .joinToString(" | ")
                     .take(MAX_OCR_CHARS)
-                if (text.isNotBlank() && text != lastRecognizedText) {
-                    lastRecognizedText = text
-                    Log.d(TAG, "OCR_TEXT: $text")
+                if (text.isNotBlank()) {
+                    // Send every OCR sample, including unchanged text. The activity
+                    // needs repeated samples to reject one-frame OCR noise safely.
+                    if (text != lastRecognizedText) {
+                        lastRecognizedText = text
+                        Log.d(TAG, "OCR_TEXT: $text")
+                        updateNotification("OCR reading screen · text detected")
+                    }
                     sendBroadcast(Intent(ACTION_OCR_TEXT).apply {
                         setPackage(packageName)
                         putExtra(EXTRA_OCR_TEXT, text)
                     })
-                    updateNotification("OCR reading screen · text detected")
                 }
             }
             .addOnFailureListener { error ->
