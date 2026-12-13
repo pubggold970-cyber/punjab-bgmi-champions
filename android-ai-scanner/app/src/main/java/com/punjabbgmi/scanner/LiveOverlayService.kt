@@ -21,7 +21,7 @@ class LiveOverlayService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             render()
-            handler.postDelayed(this, 1200L)
+            handler.postDelayed(this, 900L)
         }
     }
 
@@ -42,7 +42,10 @@ class LiveOverlayService : Service() {
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
                 type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
             )
             wm.addView(root, params)
@@ -56,85 +59,127 @@ class LiveOverlayService : Service() {
         val host = root ?: return
         val prefs = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
         val count = prefs.getInt("active_team_count", 0).coerceIn(0, 16)
-        data class TeamRow(val name: String, val points: Int, val players: List<Pair<String, Int>>)
         val currentMatch = prefs.getInt("current_match", 1).coerceAtLeast(1)
-        val eliminated = prefs.getString("elimination_order_" + currentMatch, "").orEmpty().split(",").mapNotNull { it.toIntOrNull() }.toSet()
+        val eliminated = prefs.getString("elimination_order_$currentMatch", "")
+            .orEmpty().split(",").mapNotNull { it.toIntOrNull() }.toSet()
         val lastEliminated = prefs.getInt("last_eliminated_team", -1)
         val lastEliminatedRank = prefs.getInt("last_eliminated_rank", 0)
+
+        data class TeamRow(val index: Int, val name: String, val points: Int, val players: List<Pair<String, Int>>)
         val teams = (0 until count).map { team ->
-            val name = prefs.getString("team_name_" + team, "Team " + (team + 1)) ?: ("Team " + (team + 1))
-            val points = prefs.getInt("team_" + team, 0)
-            val playerCount = prefs.getInt("player_count_" + team, 0).coerceIn(0, 4)
+            val name = prefs.getString("team_name_$team", "Team ${team + 1}") ?: "Team ${team + 1}"
+            val points = prefs.getInt("team_$team", 0)
+            val playerCount = prefs.getInt("player_count_$team", 0).coerceIn(0, 4)
             val players = (0 until playerCount).mapNotNull { slot ->
                 val index = team * 4 + slot
-                val player = prefs.getString("player_name_" + index, "") ?: ""
-                if (player.isBlank()) null else player to prefs.getInt("player_match_kills_" + index, 0)
+                val player = prefs.getString("player_name_$index", "") ?: ""
+                if (player.isBlank()) null else player to prefs.getInt("player_match_kills_$index", 0)
             }
-            TeamRow(name, points, players)
+            TeamRow(team, name, points, players)
         }
+        val ranked = teams.sortedWith(compareByDescending<TeamRow> { it.points }.thenBy { it.index })
+
         host.removeAllViews()
-        val left = panel()
-        left.addView(label("TEAM PLAYERS", 11f, Color.WHITE, true))
+
+        val logo = panel(0xCC071A42.toInt()).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            addView(label("♛", 13f, 0xFFFFD447.toInt(), true))
+            addView(label("PBC", 20f, Color.WHITE, true))
+        }
+        host.addView(logo, FrameLayout.LayoutParams(dp(78), dp(58), Gravity.TOP or Gravity.LEFT).apply {
+            leftMargin = dp(7); topMargin = dp(5)
+        })
+
+        val header = panel(0xCC071A42.toInt()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(label("TEAMS  $count", 12f, Color.WHITE, true))
+            addView(label("   MATCH  $currentMatch", 12f, 0xFFFFD447.toInt(), true))
+        }
+        host.addView(header, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.LEFT).apply {
+            leftMargin = dp(92); topMargin = dp(14)
+        })
+
+        val left = panel(0xCC071A42.toInt())
+        left.addView(label("TEAM PLAYERS  ·  MATCH KILLS", 10f, 0xFFFFD447.toInt(), true))
         teams.forEach { team ->
-            left.addView(label(team.name, 11f, Color.WHITE, true))
+            left.addView(label(team.name.take(18), 11f, Color.WHITE, true))
             team.players.forEach { player ->
-                left.addView(label(player.first + "   " + player.second + " K", 10f))
+                left.addView(label("  ${player.first.take(17)}   ${player.second}", 10f, 0xFFDCE8FF.toInt()))
             }
         }
-        val right = panel()
-        right.addView(label("RANK   TEAM       ALIVE  PTS  ELM", 9f, Color.WHITE, true))
-        teams.sortedByDescending { it.points }.forEachIndexed { rank, team ->
-            val teamIndex = teams.indexOf(team)
-            val isEliminated = teamIndex in eliminated
+        host.addView(left, FrameLayout.LayoutParams(dp(205), -2, Gravity.TOP or Gravity.LEFT).apply {
+            leftMargin = dp(7); topMargin = dp(72)
+        })
+
+        // Keep the native BGMI minimap unobstructed at the upper-right.
+        // The PBC leaderboard begins below the minimap, matching the supplied reference.
+        val right = panel(0xE6071740.toInt())
+        right.addView(label("MAIN LEADERBOARD", 15f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(5), 0, dp(5))
+        })
+        val columns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(0xFF102A63.toInt())
+            addView(label("#", 10f, Color.WHITE, true), LinearLayout.LayoutParams(dp(22), -2))
+            addView(label("TEAM", 10f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(label("PTS", 10f, Color.WHITE, true), LinearLayout.LayoutParams(dp(34), -2))
+            addView(label("ELMS", 10f, Color.WHITE, true), LinearLayout.LayoutParams(dp(38), -2))
+        }
+        right.addView(columns)
+        ranked.forEachIndexed { rank, team ->
+            val isOut = team.index in eliminated
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                setBackgroundColor(if (rank == 0 && !isOut) 0xFFFFD21F.toInt() else if (rank % 2 == 0) 0xCC10234B.toInt() else 0xCC071A38.toInt())
+                alpha = if (isOut) 0.48f else 1f
             }
-            val faded = if (isEliminated) 0xFF718096.toInt() else Color.WHITE
-            row.alpha = if (isEliminated) 0.48f else 1f
-            row.addView(label((rank + 1).toString() + ". ", 10f, faded, true))
-            row.addView(label(team.name.take(11) + if (isEliminated) "  OUT" else "", 10f, faded, true), LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(label("▮▮▮▮", 10f, 0xFF32E080.toInt(), true))
-            row.addView(label(" " + team.points, 10f, Color.WHITE, true))
-            row.addView(label(" " + team.players.sumOf { it.second }, 10f, Color.WHITE, true))
+            val fg = if (rank == 0 && !isOut) Color.BLACK else Color.WHITE
+            row.addView(label((rank + 1).toString(), 11f, fg, true), LinearLayout.LayoutParams(dp(22), -2))
+            row.addView(label(team.name.take(14) + if (isOut) "  OUT" else "", 10f, fg, true), LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(label(team.points.toString(), 11f, fg, true), LinearLayout.LayoutParams(dp(34), -2))
+            row.addView(label(team.players.sumOf { it.second }.toString(), 10f, fg, true), LinearLayout.LayoutParams(dp(38), -2))
             right.addView(row)
         }
-        host.addView(left, FrameLayout.LayoutParams(dp(188), -2, Gravity.TOP or Gravity.LEFT).apply {
-            leftMargin = dp(7); topMargin = dp(45)
+        host.addView(right, FrameLayout.LayoutParams(dp(248), -2, Gravity.TOP or Gravity.RIGHT).apply {
+            rightMargin = dp(7); topMargin = dp(235)
         })
-        host.addView(right, FrameLayout.LayoutParams(dp(225), -2, Gravity.TOP or Gravity.RIGHT).apply {
-            rightMargin = dp(7); topMargin = dp(45)
-        })
+
         if (lastEliminated in 0 until count && lastEliminatedRank > 0) {
-            val eliminationBanner = TextView(this).apply {
+            val banner = TextView(this).apply {
                 text = "ELIMINATED  ·  #$lastEliminatedRank  " + teams[lastEliminated].name
-                textSize = 19f
+                textSize = 17f
                 setTextColor(Color.WHITE)
                 setTypeface(null, android.graphics.Typeface.BOLD)
                 gravity = Gravity.CENTER
-                setPadding(dp(14), dp(9), dp(14), dp(9))
+                setPadding(dp(12), dp(7), dp(12), dp(7))
                 setBackgroundColor(0xFFE21B2D.toInt())
             }
-            host.addView(eliminationBanner, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-                leftMargin = dp(250); rightMargin = dp(250); topMargin = dp(115)
+            host.addView(banner, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(90)
             })
         }
-        val brand = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            setBackgroundColor(0x9907121D.toInt())
-            addView(label("PBC", 18f, Color.WHITE, true))
-            addView(label("UPI 7814244038", 10f, Color.WHITE, true))
+
+        val support = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(9), dp(5), dp(12), dp(5))
+            setBackgroundColor(0xDD071A42.toInt())
+            addView(label("UPI  ◀", 13f, Color.WHITE, true))
+            addView(label("  7814244038", 17f, 0xFFFFD447.toInt(), true))
         }
-        host.addView(brand, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.LEFT).apply {
+        host.addView(support, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.LEFT).apply {
             leftMargin = dp(7); bottomMargin = dp(7)
         })
     }
 
-    private fun panel() = LinearLayout(this).apply {
+    private fun panel(color: Int) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(6), dp(5), dp(6), dp(5))
-        setBackgroundColor(0x9907121D.toInt())
+        setBackgroundColor(color)
     }
 
     private fun label(value: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false) =
