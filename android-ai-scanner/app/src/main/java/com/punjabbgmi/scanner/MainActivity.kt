@@ -148,6 +148,10 @@ class MainActivity : Activity() {
             text = "SHARE LEADERBOARD"
             setOnClickListener { shareLeaderboard() }
         }
+        val finalResult = Button(this).apply {
+            text = "FINAL TOURNAMENT RESULT · SHARE TOP 3"
+            setOnClickListener { shareFinalResult() }
+        }
         val resetPoints = Button(this).apply {
             text = "RESET TOURNAMENT POINTS"
             setOnClickListener { confirmResetMatchPoints() }
@@ -198,6 +202,7 @@ class MainActivity : Activity() {
         layout.addView(matchStatus)
         layout.addView(nextMatch)
         layout.addView(shareLeaderboard)
+        layout.addView(finalResult)
         layout.addView(resetPoints)
         layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
         layout.addView(scoreBoard)
@@ -266,6 +271,35 @@ class MainActivity : Activity() {
         }
         startActivity(Intent.createChooser(sendIntent, "Share leaderboard"))
         status.text = "Status: Leaderboard ready to share."
+    }
+
+    private fun shareFinalResult() {
+        if (activeTeamCount == 0) {
+            status.text = "Status: Add teams before creating the final result."
+            return
+        }
+        val ranked = (0 until activeTeamCount)
+            .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenBy { it })
+        val topThree = ranked.take(3).mapIndexed { rank, index ->
+            "${rank + 1}. ${teamNames[index]} — ${teamPoints[index]} points"
+        }
+        val fullStandings = ranked.mapIndexed { rank, index ->
+            val roster = (0 until playerCounts[index])
+                .mapNotNull { slot -> playerNames[index * 4 + slot].takeIf { it.isNotBlank() } }
+            val playerText = if (roster.isEmpty()) "" else " | " + roster.joinToString(", ")
+            "${rank + 1}. ${teamNames[index]} — ${teamPoints[index]} points$playerText"
+        }
+        val message = "PUNJAB BGMI CHAMPIONS\nFINAL TOURNAMENT RESULT\nMATCHES COMPLETED: $currentMatch\n\nTOP 3 TEAMS\n" +
+            topThree.joinToString("\n") +
+            "\n\nFULL FINAL STANDINGS\n" + fullStandings.joinToString("\n") +
+            "\n\nScoring: 1 Kill = 1 Point"
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Punjab BGMI Champions · Final Result")
+            putExtra(Intent.EXTRA_TEXT, message)
+        }
+        startActivity(Intent.createChooser(sendIntent, "Share final tournament result"))
+        status.text = "Status: Final result ready to share. Points have not been changed."
     }
 
     private fun startNextMatch() {
