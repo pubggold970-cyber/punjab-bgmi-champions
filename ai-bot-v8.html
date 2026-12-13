@@ -55,10 +55,15 @@ function cloudTeamRows(){
  return names.map((name,i)=>({team_no:i+1,team_name:name,kills:events.filter(e=>e.type==="kill"&&players.get(e.killer)?.team===name).length,placement:16}));
 }
 function cloudEvents(){
- return events.map(e=>{
+ const out=events.map(e=>{
   const victim=players.get(e.victim),killer=players.get(e.killer),team=victim?.team,teamMembers=team?teams.get(team)?.members||[]:[];
   return {event_key:String(e.id||e.key),event_type:e.type==="dead"?"dead":e.type,killer_name:killer?.name||null,victim_name:victim?.name||null,team_no:team?[...teams.keys()].indexOf(team)+1:null,player_slot:teamMembers.indexOf(e.victim)};
  }).filter(e=>e.event_key&&e.victim_name&&["kill","knock","dead","revive"].includes(e.event_type));
+ const latest=new Map();
+ events.forEach((e,i)=>{if(["dead","kill","revive"].includes(e.type)){const p=players.get(e.victim);if(p)latest.set(e.victim,{state:e.type==="revive"?"alive":"dead",index:i})}});
+ const finished=[...teams].map(([name,t])=>({name,members:t.members,last:Math.max(...t.members.map(id=>latest.get(id)?.index??-1))})).filter(t=>t.members.length>0&&t.members.every(id=>latest.get(id)?.state==="dead")).sort((a,b)=>a.last-b.last);
+ finished.forEach((t,i)=>{const teamNo=[...teams.keys()].indexOf(t.name)+1;out.push({event_key:"eliminated-team-"+teamNo,event_type:"eliminated",team_no:teamNo,elimination_rank:teams.size-i,victim_name:t.name})});
+ return out;
 }
 function queueCloudSync(){if(pbccSyncTimer)clearTimeout(pbccSyncTimer);pbccSyncTimer=setTimeout(()=>syncToCloud(false),700)}
 async function syncToCloud(reset=false){
