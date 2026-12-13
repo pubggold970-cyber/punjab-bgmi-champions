@@ -30,8 +30,10 @@ class MainActivity : Activity() {
     private val requestCode = 701
     private val teamPoints = IntArray(16)
     private val playerNames = MutableList(64) { "" }
+    private val playerCounts = IntArray(16)
     private lateinit var scorePreferences: SharedPreferences
     private var candidateReady = false
+    private var activeTeamCount = 0
     private val teamNames = MutableList(16) { "Team %02d".format(it + 1) }
 
     private val ocrReceiver = object : BroadcastReceiver() {
@@ -60,13 +62,19 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         scorePreferences = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
+        activeTeamCount = scorePreferences.getInt("active_team_count", 0).coerceIn(0, 16)
         for (index in teamPoints.indices) {
             teamPoints[index] = scorePreferences.getInt("team_$index", 0)
             teamNames[index] = scorePreferences.getString("team_name_$index", teamNames[index]) ?: teamNames[index]
+            var savedPlayerCount = scorePreferences.getInt("player_count_$index", -1)
             for (slot in 0 until 4) {
                 val playerIndex = index * 4 + slot
                 playerNames[playerIndex] = scorePreferences.getString("player_name_$playerIndex", "") ?: ""
             }
+            if (savedPlayerCount < 0) {
+                savedPlayerCount = (0 until 4).count { slot -> playerNames[index * 4 + slot].isNotBlank() }
+            }
+            playerCounts[index] = savedPlayerCount.coerceIn(0, 4)
         }
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val layout = LinearLayout(this).apply {
@@ -89,7 +97,7 @@ class MainActivity : Activity() {
         }
         recognized = panel("Waiting for screen text…")
         candidate = panel("No candidate yet. OCR text will appear here for review.")
-        teamAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, teamNames)
+        teamAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, teamNames.take(activeTeamCount).toMutableList())
         teamSpinner = Spinner(this).apply {
             adapter = teamAdapter
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -99,14 +107,22 @@ class MainActivity : Activity() {
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
         }
+        val addTeam = Button(this).apply {
+            text = "ADD TEAM"
+            setOnClickListener { addTeam() }
+        }
         val renameTeam = Button(this).apply {
             text = "RENAME SELECTED TEAM"
-            setOnClickListener { showRenameTeamDialog() }
+            setOnClickListener { if (activeTeamCount > 0) showRenameTeamDialog() }
         }
         playerNamesPanel = panel("")
+        val addPlayer = Button(this).apply {
+            text = "ADD PLAYER"
+            setOnClickListener { addPlayer() }
+        }
         val editPlayers = Button(this).apply {
-            text = "EDIT 4 PLAYER NAMES"
-            setOnClickListener { showEditPlayersDialog() }
+            text = "EDIT PLAYER NAMES"
+            setOnClickListener { if (activeTeamCount > 0) showEditPlayersDialog() }
         }
         val confirm = Button(this).apply {
             text = "CONFIRM 1 KILL (+1 POINT)"
@@ -114,6 +130,10 @@ class MainActivity : Activity() {
                 if (!candidateReady) {
                     status.text = "Status: No possible kill-feed text to review yet."
                 } else {
+                    if (activeTeamCount == 0 || teamSpinner.selectedItemPosition < 0) {
+                        status.text = "Status: Add a team first."
+                        return@setOnClickListener
+                    }
                     val selected = teamSpinner.selectedItemPosition
                     teamPoints[selected] += 1
                     scorePreferences.edit().putInt("team_$selected", teamPoints[selected]).apply()
@@ -136,10 +156,12 @@ class MainActivity : Activity() {
         layout.addView(label("POSSIBLE KILL-FEED REVIEW", 14f, 0xFFF3C45B.toInt()))
         layout.addView(candidate)
         layout.addView(label("SELECT THE TEAM THAT GOT THE KILL", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(addTeam)
         layout.addView(teamSpinner)
         layout.addView(renameTeam)
         layout.addView(label("PLAYERS IN SELECTED TEAM", 14f, 0xFFF3C45B.toInt()))
         layout.addView(playerNamesPanel)
+        layout.addView(addPlayer)
         layout.addView(editPlayers)
         layout.addView(confirm)
         layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
@@ -149,7 +171,41 @@ class MainActivity : Activity() {
     }
 
 
+    private fun addTeam() {
+        if (activeTeamCount >= 16) {
+            status.text = "Status: Maximum 16 teams allowed."
+            return
+        }
+        val newIndex = activeTeamCount
+        activeTeamCount++
+        scorePreferences.edit().putInt("active_team_count", activeTeamCount).apply()
+        teamAdapter.clear()
+        teamAdapter.addAll(teamNames.take(activeTeamCount))
+        teamAdapter.notifyDataSetChanged()
+        teamSpinner.setSelection(newIndex)
+        refreshPlayerNames()
+        refreshScoreBoard()
+        status.text = "${teamNames[newIndex]} added."
+    }
+
+    private fun addPlayer() {
+        if (activeTeamCount == 0 || teamSpinner.selectedItemPosition < 0) {
+            status.text = "Status: Add a team first."
+            return
+        }
+        val teamIndex = teamSpinner.selectedItemPosition
+        if (playerCounts[teamIndex] >= 4) {
+            status.text = "Status: Maximum 4 players per team."
+            return
+        }
+        playerCounts[teamIndex]++
+        scorePreferences.edit().putInt("player_count_$teamIndex", playerCounts[teamIndex]).apply()
+        showEditPlayersDialog()
+        refreshPlayerNames()
+    }
+
     private fun showRenameTeamDialog() {
+        if (activeTeamCount == 0) return
         val selected = teamSpinner.selectedItemPosition
         val input = EditText(this).apply {
             setText(teamNames[selected])
@@ -176,8 +232,9 @@ class MainActivity : Activity() {
     }
 
     private fun showEditPlayersDialog() {
+        if (activeTeamCount == 0) return
         val teamIndex = teamSpinner.selectedItemPosition
-        val fields = (0 until 4).map { slot ->
+        val fields = (0 until playerCounts[teamIndex]).map { slot ->
             EditText(this).apply {
                 hint = "Player ${slot + 1} name"
                 setSingleLine(true)
@@ -201,6 +258,7 @@ class MainActivity : Activity() {
                     playerNames[index] = name
                     editor.putString("player_name_$index", name)
                 }
+                editor.putInt("player_count_$teamIndex", playerCounts[teamIndex])
                 editor.apply()
                 refreshPlayerNames()
                 status.text = "Status: Player names saved for ${teamNames[teamIndex]}."
@@ -210,11 +268,15 @@ class MainActivity : Activity() {
 
     private fun refreshPlayerNames() {
         if (!::playerNamesPanel.isInitialized || !::teamSpinner.isInitialized) return
-        val teamIndex = teamSpinner.selectedItemPosition
-        playerNamesPanel.text = (0 until 4).joinToString("\n") { slot ->
-            val name = playerNames[teamIndex * 4 + slot]
-            if (name.isBlank()) "Player ${slot + 1}" else name
+        if (activeTeamCount == 0 || teamSpinner.selectedItemPosition < 0) {
+            playerNamesPanel.text = "No teams added yet. Tap ADD TEAM."
+            return
         }
+        val teamIndex = teamSpinner.selectedItemPosition
+        val names = (0 until playerCounts[teamIndex]).mapNotNull { slot ->
+            playerNames[teamIndex * 4 + slot].takeIf { it.isNotBlank() }
+        }
+        playerNamesPanel.text = if (names.isEmpty()) "No players added yet. Tap ADD PLAYER." else names.joinToString("\n")
     }
 
     private fun label(value: String, size: Float, color: Int = 0xFFFFFFFF.toInt()) =
@@ -236,9 +298,17 @@ class MainActivity : Activity() {
 
     private fun refreshScoreBoard() {
         if (!::scoreBoard.isInitialized) return
-        scoreBoard.text = teamNames.mapIndexed { index, name ->
-            "$name   ${teamPoints[index]} pts"
-        }.joinToString("\n")
+        scoreBoard.text = if (activeTeamCount == 0) {
+            "No teams added yet."
+        } else {
+            (0 until activeTeamCount).joinToString("\n") { index ->
+                val names = (0 until playerCounts[index]).mapNotNull { slot ->
+                    playerNames[index * 4 + slot].takeIf { it.isNotBlank() }
+                }
+                val roster = if (names.isEmpty()) "" else " · " + names.joinToString(", ")
+                "${teamNames[index]}   ${teamPoints[index]} pts$roster"
+            }
+        }
     }
 
     override fun onStart() {
