@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
@@ -35,9 +34,8 @@ class CaptureService : Service() {
     private var lastRecognizedText = ""
     private val ocrBusy = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val recognizer by lazy {
+    private val recognizer =
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
@@ -174,7 +172,7 @@ class CaptureService : Service() {
         display?.release()
         reader?.close()
         projection?.stop()
-        if (::recognizer.isInitialized) recognizer.close()
+        recognizer.close()
         super.onDestroy()
     }
 
