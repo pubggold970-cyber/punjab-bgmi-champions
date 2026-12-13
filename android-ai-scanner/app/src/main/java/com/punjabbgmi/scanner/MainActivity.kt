@@ -717,8 +717,24 @@ class MainActivity : Activity() {
             teamRows.put(JSONObject().put("team_no", i + 1).put("team_name", teamNames[i])
                 .put("kills", points[i]).put("placement", placements[i]))
         }
+        val playerRows = JSONArray()
+        for (team in 0 until activeTeamCount) {
+            for (slot in 0 until playerCounts[team]) {
+                val playerIndex = team * 4 + slot
+                val playerName = playerNames[playerIndex].trim()
+                if (playerName.isNotBlank()) {
+                    playerRows.put(JSONObject()
+                        .put("event_key", "player-kills:${team + 1}:${slot + 1}")
+                        .put("event_type", "kill")
+                        .put("killer_name", playerName)
+                        .put("team_no", team + 1)
+                        .put("player_slot", slot)
+                        .put("player_kills", playerMatchKills[playerIndex]))
+                }
+            }
+        }
         val payload = JSONObject().put("day_no", day).put("match_no", match)
-            .put("match_status", "live").put("teams", teamRows).put("events", JSONArray()).toString()
+            .put("match_status", "live").put("teams", teamRows).put("events", playerRows).toString()
         thread(name = "pbcc-cloud-live-snapshot") {
             var connection: HttpURLConnection? = null
             try {
@@ -822,6 +838,7 @@ class MainActivity : Activity() {
         editor.putInt("current_match", currentMatch).apply()
         matchStatus.text = "CURRENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD"
         status.text = "Status: Match $currentMatch started. Previous match saved separately; total points unchanged."
+        syncLiveSnapshotToCloud()
     }
 
     private fun showMatchHistory() {
