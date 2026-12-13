@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private val teamPoints = IntArray(16)
     private val playerNames = MutableList(64) { "" }
     private val playerKills = IntArray(64)
+    private val playerMatchKills = IntArray(64)
     private val playerCounts = IntArray(16)
     private lateinit var scorePreferences: SharedPreferences
     private var candidateReady = false
@@ -71,6 +72,7 @@ class MainActivity : Activity() {
                 val playerIndex = index * 4 + slot
                 playerNames[playerIndex] = scorePreferences.getString("player_name_$playerIndex", "") ?: ""
                 playerKills[playerIndex] = scorePreferences.getInt("player_kills_$playerIndex", 0)
+                playerMatchKills[playerIndex] = scorePreferences.getInt("player_match_kills_$playerIndex", 0)
             }
             if (savedPlayerCount < 0) {
                 savedPlayerCount = (0 until 4).count { slot -> playerNames[index * 4 + slot].isNotBlank() }
@@ -240,6 +242,8 @@ class MainActivity : Activity() {
         if (lastPlayer in 0 until playerKills.size && playerKills[lastPlayer] > 0) {
             playerKills[lastPlayer] -= 1
             editor.putInt("player_kills_$lastPlayer", playerKills[lastPlayer])
+                playerMatchKills[lastPlayer] = (playerMatchKills[lastPlayer] - 1).coerceAtLeast(0)
+                editor.putInt("player_match_kills_$lastPlayer", playerMatchKills[lastPlayer])
         }
         editor
             .apply()
@@ -405,6 +409,8 @@ class MainActivity : Activity() {
                 playerKills[killerPlayerIndex] += 1
                 editor.putInt("player_kills_$killerPlayerIndex", playerKills[killerPlayerIndex])
                     .putInt("last_confirmed_player", killerPlayerIndex)
+                playerMatchKills[killerPlayerIndex] += 1
+                editor.putInt("player_match_kills_$killerPlayerIndex", playerMatchKills[killerPlayerIndex])
             } else {
                 editor.remove("last_confirmed_player")
             }
@@ -469,6 +475,10 @@ class MainActivity : Activity() {
         for (index in teamPoints.indices) {
             editor.putInt("match_start_points_$index", matchStartPoints[index])
         }
+        for (index in playerMatchKills.indices) {
+            playerMatchKills[index] = 0
+            editor.putInt("player_match_kills_$index", 0)
+        }
         currentMatch += 1
         matchEnded = false
         activeFeedEvents.clear()
@@ -531,7 +541,10 @@ class MainActivity : Activity() {
                     teamPoints[index] = 0
                     matchStartPoints[index] = 0
                 }
-                for (index in playerKills.indices) playerKills[index] = 0
+                for (index in playerKills.indices) {
+                    playerKills[index] = 0
+                    playerMatchKills[index] = 0
+                }
                 currentMatch = 1
                 matchEnded = false
                 activeFeedEvents.clear()
@@ -547,7 +560,10 @@ class MainActivity : Activity() {
                 for (index in teamPoints.indices) {
                     editor.putInt("team_$index", 0).putInt("match_start_points_$index", 0)
                 }
-                for (index in playerKills.indices) editor.putInt("player_kills_$index", 0)
+                for (index in playerKills.indices) {
+                    editor.putInt("player_kills_$index", 0)
+                    editor.putInt("player_match_kills_$index", 0)
+                }
                 editor.remove("last_confirmed_player")
                 editor.apply()
                 refreshScoreBoard()
@@ -569,12 +585,14 @@ class MainActivity : Activity() {
                         val source = (index + 1) * 4 + slot
                         playerNames[destination] = playerNames[source]
                         playerKills[destination] = playerKills[source]
+                        playerMatchKills[destination] = playerMatchKills[source]
                     }
                 }
                 teamNames[15] = "Team 16"; teamPoints[15] = 0; matchStartPoints[15] = 0; playerCounts[15] = 0
                 for (slot in 0 until 4) {
                     playerNames[60 + slot] = ""
                     playerKills[60 + slot] = 0
+                    playerMatchKills[60 + slot] = 0
                 }
                 activeTeamCount--
                 scorePreferences.edit().remove("last_confirmed_team").apply()
@@ -583,7 +601,7 @@ class MainActivity : Activity() {
                     editor.putString("team_name_$index", teamNames[index]).putInt("team_$index", teamPoints[index]).putInt("match_start_points_$index", matchStartPoints[index]).putInt("player_count_$index", playerCounts[index])
                     for (slot in 0 until 4) {
                         val p = index * 4 + slot
-                        editor.putString("player_name_$p", playerNames[p]).putInt("player_kills_$p", playerKills[p])
+                        editor.putString("player_name_$p", playerNames[p]).putInt("player_kills_$p", playerKills[p]).putInt("player_match_kills_$p", playerMatchKills[p])
                     }
                 }
                 editor.apply(); teamAdapter.clear(); teamAdapter.addAll(teamNames.take(activeTeamCount)); teamAdapter.notifyDataSetChanged()
@@ -605,10 +623,12 @@ class MainActivity : Activity() {
                 val source = teamIndex * 4 + slot + 1
                 playerNames[destination] = playerNames[source]
                 playerKills[destination] = playerKills[source]
+                playerMatchKills[destination] = playerMatchKills[source]
             }
             val lastSlotIndex = teamIndex * 4 + count - 1
             playerNames[lastSlotIndex] = ""
             playerKills[lastSlotIndex] = 0
+            playerMatchKills[lastSlotIndex] = 0
             playerCounts[teamIndex] = (count - 1).coerceAtLeast(0)
             val editor = scorePreferences.edit().putInt("player_count_$teamIndex", playerCounts[teamIndex])
             for (slot in 0 until 4) {
@@ -690,7 +710,7 @@ class MainActivity : Activity() {
                     val index = teamIndex * 4 + slot
                     val name = field.text.toString().trim()
                     playerNames[index] = name
-                    editor.putString("player_name_$index", name).putInt("player_kills_$index", playerKills[index])
+                    editor.putString("player_name_$index", name).putInt("player_kills_$index", playerKills[index]).putInt("player_match_kills_$index", playerMatchKills[index])
                 }
                 if (addNewPlayer) playerCounts[teamIndex] = fieldCount
                 editor.putInt("player_count_$teamIndex", playerCounts[teamIndex])
@@ -766,7 +786,10 @@ class MainActivity : Activity() {
                     val names = (0 until playerCounts[index]).mapNotNull { slot ->
                         playerNames[index * 4 + slot].takeIf { it.isNotBlank() }
                     }
-                    val roster = if (names.isEmpty()) "" else " · " + names.joinToString(", ")
+                    val roster = if (names.isEmpty()) "" else " · " + (0 until playerCounts[index]).mapNotNull { slot ->
+                        val playerIndex = index * 4 + slot
+                        playerNames[playerIndex].takeIf { it.isNotBlank() }?.let { "$it (${playerMatchKills[playerIndex]} kills)" }
+                    }.joinToString(", ")
                     "${rank + 1}. ${teamNames[index]}   ${teamPoints[index]} pts$roster"
                 }
                 .joinToString("\n")
