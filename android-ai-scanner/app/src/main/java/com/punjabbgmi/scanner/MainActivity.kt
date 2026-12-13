@@ -30,7 +30,7 @@ class MainActivity : Activity() {
     private lateinit var scoreBoard: TextView
     private lateinit var liveTeamPlayersPanel: TextView
     private lateinit var totalPlayerKillsPanel: TextView
-    private lateinit var playerNamesPanel
+    private lateinit var playerNamesPanel: TextView
     private lateinit var teamAdapter: ArrayAdapter<String>
     private val requestCode = 701
     private val teamPoints = IntArray(16)
