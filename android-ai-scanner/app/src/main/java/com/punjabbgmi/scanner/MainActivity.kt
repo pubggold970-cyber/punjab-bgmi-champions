@@ -21,6 +21,11 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -53,6 +58,9 @@ class MainActivity : Activity() {
     private val missingFeedSightings = mutableMapOf<String, Int>()
     private val matchStartPoints = IntArray(16)
     private lateinit var matchStatus: TextView
+    private lateinit var cloudTokenInput: EditText
+    private lateinit var cloudDayInput: EditText
+    private lateinit var cloudMatchInput: EditText
     private val teamNames = MutableList(16) { "Team %02d".format(it + 1) }
 
     private val ocrReceiver = object : BroadcastReceiver() {
@@ -176,6 +184,10 @@ class MainActivity : Activity() {
             text = "FINAL TOURNAMENT RESULT · SHARE TOP 3"
             setOnClickListener { shareFinalResult() }
         }
+        cloudTokenInput = EditText(this).apply { hint = "Private Cloud Sync Key"; inputType = 129; setText(scorePreferences.getString("cloud_sync_key", "")) }
+        cloudDayInput = EditText(this).apply { hint = "Tournament Day (1-3)"; inputType = 2; setText(scorePreferences.getInt("cloud_day", 1).toString()) }
+        cloudMatchInput = EditText(this).apply { hint = "Match Number (1-10)"; inputType = 2; setText(scorePreferences.getInt("cloud_match", 1).toString()) }
+        val saveCloud = Button(this).apply { text = "SAVE CLOUD SYNC SETTINGS"; setOnClickListener { scorePreferences.edit().putString("cloud_sync_key", cloudTokenInput.text.toString().trim()).putInt("cloud_day", cloudDayInput.text.toString().toIntOrNull() ?: 1).putInt("cloud_match", cloudMatchInput.text.toString().toIntOrNull() ?: 1).apply(); status.text = "Cloud sync settings saved on this phone." } }
         val resetPoints = Button(this).apply {
             text = "RESET TOURNAMENT POINTS"
             setOnClickListener { confirmResetMatchPoints() }
@@ -212,6 +224,11 @@ class MainActivity : Activity() {
         layout.addView(shareLeaderboard)
         layout.addView(finalResult)
         layout.addView(resetPoints)
+        layout.addView(label("CLOUD LIVE SYNC · PRIVATE KEY", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(cloudTokenInput)
+        layout.addView(cloudDayInput)
+        layout.addView(cloudMatchInput)
+        layout.addView(saveCloud)
         layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
         layout.addView(scoreBoard)
         val bottomStatsRow = LinearLayout(this).apply {
