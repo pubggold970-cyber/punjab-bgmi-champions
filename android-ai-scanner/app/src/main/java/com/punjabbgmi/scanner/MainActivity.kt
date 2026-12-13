@@ -44,6 +44,8 @@ class MainActivity : Activity() {
     private var activeTeamCount = 0
     private var currentMatch = 1
     private var matchEnded = false
+    private var resultScreenSightings = 0
+    private var lobbyScreenSightings = 0
     private var candidateFingerprint = ""
     private val activeFeedEvents = mutableSetOf<String>()
     private val pendingFeedSightings = mutableMapOf<String, Int>()
@@ -57,6 +59,7 @@ class MainActivity : Activity() {
             val text = intent?.getStringExtra(CaptureService.EXTRA_OCR_TEXT).orEmpty()
             if (text.isBlank()) return
             recognized.text = text
+            processAutomaticMatchLifecycle(text)
             processAutomaticKillFeed(text)
             status.text = "Status: Screen capture active · automatic player-name scan running"
         }
@@ -348,6 +351,47 @@ class MainActivity : Activity() {
         }
         startActivity(Intent.createChooser(sendIntent, "Share final tournament result"))
         status.text = "Status: Final result ready to share. Points have not been changed."
+    }
+
+    // Detect strong BGMI result/lobby screen signals so match history and
+    // match transitions do not require organizer button presses.
+    private fun processAutomaticMatchLifecycle(text: String) {
+        if (activeTeamCount == 0) return
+        val normalized = text.lowercase().replace(Regex("\\s+"), " ")
+        val resultScreen =
+            normalized.contains("winner winner chicken dinner") ||
+            normalized.contains("match result") ||
+            normalized.contains("match results") ||
+            (normalized.contains("survival time") && normalized.contains("eliminations")) ||
+            (normalized.contains("rank") && normalized.contains("total results"))
+
+        val lobbyScreen =
+            (normalized.contains("start") && normalized.contains("classic")) ||
+            (normalized.contains("start") && normalized.contains("ranked")) ||
+            (normalized.contains("start") && normalized.contains("team deathmatch"))
+
+        if (!matchEnded) {
+            lobbyScreenSightings = 0
+            resultScreenSightings = if (resultScreen) resultScreenSightings + 1 else 0
+            if (resultScreenSightings >= 3) {
+                saveCurrentMatchHistory()
+                matchEnded = true
+                scorePreferences.edit().putBoolean("match_ended", true).apply()
+                activeFeedEvents.clear()
+                pendingFeedSightings.clear()
+                missingFeedSightings.clear()
+                resultScreenSightings = 0
+                candidate.text = "MATCH $currentMatch RESULT DETECTED · history saved automatically."
+                status.text = "Status: Match $currentMatch saved automatically. Waiting for next lobby."
+            }
+        } else {
+            resultScreenSightings = 0
+            lobbyScreenSightings = if (lobbyScreen) lobbyScreenSightings + 1 else 0
+            if (lobbyScreenSightings >= 3) {
+                lobbyScreenSightings = 0
+                startNextMatch()
+            }
+        }
     }
 
     private fun processAutomaticKillFeed(text: String) {
