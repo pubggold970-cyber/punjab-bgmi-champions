@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private var autoCaptureRequestLaunched = false
     private var overlayStartPending = true
     private var overlayRunning = false
+    private var launchBgmiPending = false
     private val teamPoints = IntArray(16)
     private val playerNames = MutableList(64) { "" }
     private val playerKills = IntArray(64)
@@ -141,6 +142,10 @@ class MainActivity : Activity() {
                 status.text = "Status: Floating leaderboard hidden."
             }
         }
+        val openBgmi = Button(this).apply {
+            text = "OPEN BGMI + SHOW TEAM LEADERBOARD"
+            setOnClickListener { launchBgmiFromApp() }
+        }
         recognized = panel("Waiting for screen text…")
         candidate = panel("Automatic mode: add player names for every team. Confirm button is not used.")
         teamAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, teamNames.take(activeTeamCount).toMutableList())
@@ -227,6 +232,7 @@ class MainActivity : Activity() {
         layout.addView(stop)
         layout.addView(showOverlay)
         layout.addView(hideOverlay)
+        layout.addView(openBgmi)
         layout.addView(label("LATEST SCREEN TEXT · ON-DEVICE OCR", 14f, 0xFFF3C45B.toInt()))
         layout.addView(recognized)
         layout.addView(label("AUTOMATIC KILL DETECTION LOG", 14f, 0xFFF3C45B.toInt()))
@@ -317,9 +323,42 @@ class MainActivity : Activity() {
         if (overlayStartPending && Build.VERSION.SDK_INT >= 23 && Settings.canDrawOverlays(this)) {
             startFloatingOverlay()
         }
+        if (launchBgmiPending && overlayRunning) {
+            openBgmiAfterOverlayStart()
+        }
         if (!autoCaptureRequestLaunched && Build.VERSION.SDK_INT >= 23 && Settings.canDrawOverlays(this)) {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             requestScreenCapture(manager)
+        }
+    }
+
+    private fun launchBgmiFromApp() {
+        launchBgmiPending = true
+        overlayStartPending = true
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            status.text = "Allow display over other apps once; BGMI will open automatically after you return."
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
+            return
+        }
+        startFloatingOverlay()
+        if (overlayRunning) openBgmiAfterOverlayStart()
+    }
+
+    private fun openBgmiAfterOverlayStart() {
+        if (!launchBgmiPending) return
+        val launchIntent = packageManager.getLaunchIntentForPackage("com.pubg.imobile")
+        if (launchIntent == null) {
+            launchBgmiPending = false
+            status.text = "BGMI app not found. Install/update BGMI, then try again."
+            return
+        }
+        launchBgmiPending = false
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(launchIntent)
+            status.text = "BGMI opened with the floating team leaderboard."
+        } catch (error: Exception) {
+            status.text = "Could not open BGMI: ${error.message ?: "unknown error"}"
         }
     }
 
