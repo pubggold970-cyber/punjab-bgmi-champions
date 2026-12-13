@@ -204,10 +204,22 @@ class MainActivity : Activity() {
         layout.addView(resetPoints)
         layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
         layout.addView(scoreBoard)
-        layout.addView(label("LIVE TEAM PLAYERS · CURRENT MATCH KILLS", 14f, 0xFFF3C45B.toInt()))
-        layout.addView(liveTeamPlayersPanel)
-        layout.addView(label("PLAYER STATISTICS · TOTAL TOURNAMENT KILLS", 14f, 0xFFF3C45B.toInt()))
-        layout.addView(totalPlayerKillsPanel)
+        val bottomStatsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            val leftColumn = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label("TEAM PLAYERS · MATCH KILLS", 12f, 0xFFF3C45B.toInt()))
+                addView(liveTeamPlayersPanel)
+            }
+            val centerColumn = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label("PLAYER TOTAL KILLS", 12f, 0xFFF3C45B.toInt()))
+                addView(totalPlayerKillsPanel)
+            }
+            addView(leftColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(centerColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        layout.addView(bottomStatsRow)
         layout.addView(note)
         setContentView(ScrollView(this).apply { addView(layout) })
     }
