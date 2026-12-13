@@ -1096,13 +1096,19 @@ class MainActivity : Activity() {
         }
     }
 
+    // Keep the OCR receiver registered while BGMI is foregrounded.
+    // Unregister only when Android actually destroys the organizer activity.
     override fun onStop() {
+        super.onStop()
+    }
+
+    override fun onDestroy() {
         try {
             unregisterReceiver(ocrReceiver)
         } catch (_: IllegalArgumentException) {
             // Receiver was not registered.
         }
-        super.onStop()
+        super.onDestroy()
     }
 
     @Deprecated("Legacy callback retained for broad Android compatibility")
