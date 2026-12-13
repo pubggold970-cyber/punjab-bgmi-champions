@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private val requestCode = 701
     private val teamPoints = IntArray(16)
     private val playerNames = MutableList(64) { "" }
+    private val playerKills = IntArray(64)
     private val playerCounts = IntArray(16)
     private lateinit var scorePreferences: SharedPreferences
     private var candidateReady = false
@@ -69,6 +70,7 @@ class MainActivity : Activity() {
             for (slot in 0 until 4) {
                 val playerIndex = index * 4 + slot
                 playerNames[playerIndex] = scorePreferences.getString("player_name_$playerIndex", "") ?: ""
+                playerKills[playerIndex] = scorePreferences.getInt("player_kills_$playerIndex", 0)
             }
             if (savedPlayerCount < 0) {
                 savedPlayerCount = (0 until 4).count { slot -> playerNames[index * 4 + slot].isNotBlank() }
@@ -131,6 +133,10 @@ class MainActivity : Activity() {
             text = "REMOVE PLAYER"
             setOnClickListener { removeSelectedPlayer() }
         }
+        val playerStats = Button(this).apply {
+            text = "VIEW PLAYER STATISTICS"
+            setOnClickListener { showPlayerStatistics() }
+        }
         val undoPoint = Button(this).apply {
             text = "UNDO LAST POINT"
             setOnClickListener { undoLastPoint() }
@@ -181,6 +187,7 @@ class MainActivity : Activity() {
         layout.addView(addPlayer)
         layout.addView(editPlayers)
         layout.addView(removePlayer)
+        layout.addView(playerStats)
         layout.addView(undoPoint)
         layout.addView(matchStatus)
         layout.addView(nextMatch)
@@ -215,6 +222,7 @@ class MainActivity : Activity() {
 
     private fun undoLastPoint() {
         val lastTeam = scorePreferences.getInt("last_confirmed_team", -1)
+        val lastPlayer = scorePreferences.getInt("last_confirmed_player", -1)
         if (lastTeam !in 0 until activeTeamCount) {
             status.text = "Status: No recent point available to undo."
             return
@@ -225,9 +233,15 @@ class MainActivity : Activity() {
             return
         }
         teamPoints[lastTeam] -= 1
-        scorePreferences.edit()
+        val editor = scorePreferences.edit()
             .putInt("team_$lastTeam", teamPoints[lastTeam])
             .remove("last_confirmed_team")
+            .remove("last_confirmed_player")
+        if (lastPlayer in 0 until playerKills.size && playerKills[lastPlayer] > 0) {
+            playerKills[lastPlayer] -= 1
+            editor.putInt("player_kills_$lastPlayer", playerKills[lastPlayer])
+        }
+        editor
             .apply()
         refreshScoreBoard()
         status.text = "Status: Last point removed from " + teamNames[lastTeam] + "."
@@ -382,7 +396,19 @@ class MainActivity : Activity() {
         for ((_, event) in newEvents) {
             val (killerName, killerTeam, victimName) = event
             teamPoints[killerTeam] += 1
-            scorePreferences.edit().putInt("team_$killerTeam", teamPoints[killerTeam]).apply()
+            val killerPlayerIndex = (killerTeam * 4 until killerTeam * 4 + playerCounts[killerTeam])
+                .firstOrNull { playerNames[it].equals(killerName, ignoreCase = true) }
+            val editor = scorePreferences.edit()
+                .putInt("team_$killerTeam", teamPoints[killerTeam])
+                .putInt("last_confirmed_team", killerTeam)
+            if (killerPlayerIndex != null) {
+                playerKills[killerPlayerIndex] += 1
+                editor.putInt("player_kills_$killerPlayerIndex", playerKills[killerPlayerIndex])
+                    .putInt("last_confirmed_player", killerPlayerIndex)
+            } else {
+                editor.remove("last_confirmed_player")
+            }
+            editor.apply()
             candidate.text = "AUTO +1: $killerName ( ${teamNames[killerTeam]} ) → $victimName"
             awarded++
         }
@@ -505,6 +531,7 @@ class MainActivity : Activity() {
                     teamPoints[index] = 0
                     matchStartPoints[index] = 0
                 }
+                for (index in playerKills.indices) playerKills[index] = 0
                 currentMatch = 1
                 matchEnded = false
                 activeFeedEvents.clear()
@@ -520,6 +547,8 @@ class MainActivity : Activity() {
                 for (index in teamPoints.indices) {
                     editor.putInt("team_$index", 0).putInt("match_start_points_$index", 0)
                 }
+                for (index in playerKills.indices) editor.putInt("player_kills_$index", 0)
+                editor.remove("last_confirmed_player")
                 editor.apply()
                 refreshScoreBoard()
                 status.text = "Status: All match points reset. Team and player names are saved."
@@ -535,16 +564,27 @@ class MainActivity : Activity() {
             .setNegativeButton("CANCEL", null).setPositiveButton("REMOVE") { _, _ ->
                 for (index in selected until 15) {
                     teamNames[index] = teamNames[index + 1]; teamPoints[index] = teamPoints[index + 1]; matchStartPoints[index] = matchStartPoints[index + 1]; playerCounts[index] = playerCounts[index + 1]
-                    for (slot in 0 until 4) playerNames[index * 4 + slot] = playerNames[(index + 1) * 4 + slot]
+                    for (slot in 0 until 4) {
+                        val destination = index * 4 + slot
+                        val source = (index + 1) * 4 + slot
+                        playerNames[destination] = playerNames[source]
+                        playerKills[destination] = playerKills[source]
+                    }
                 }
                 teamNames[15] = "Team 16"; teamPoints[15] = 0; matchStartPoints[15] = 0; playerCounts[15] = 0
-                for (slot in 0 until 4) playerNames[60 + slot] = ""
+                for (slot in 0 until 4) {
+                    playerNames[60 + slot] = ""
+                    playerKills[60 + slot] = 0
+                }
                 activeTeamCount--
                 scorePreferences.edit().remove("last_confirmed_team").apply()
                 val editor = scorePreferences.edit().putInt("active_team_count", activeTeamCount)
                 for (index in 0 until 16) {
                     editor.putString("team_name_$index", teamNames[index]).putInt("team_$index", teamPoints[index]).putInt("match_start_points_$index", matchStartPoints[index]).putInt("player_count_$index", playerCounts[index])
-                    for (slot in 0 until 4) { val p = index * 4 + slot; editor.putString("player_name_$p", playerNames[p]) }
+                    for (slot in 0 until 4) {
+                        val p = index * 4 + slot
+                        editor.putString("player_name_$p", playerNames[p]).putInt("player_kills_$p", playerKills[p])
+                    }
                 }
                 editor.apply(); teamAdapter.clear(); teamAdapter.addAll(teamNames.take(activeTeamCount)); teamAdapter.notifyDataSetChanged()
                 if (activeTeamCount > 0) teamSpinner.setSelection(selected.coerceAtMost(activeTeamCount - 1))
@@ -560,10 +600,21 @@ class MainActivity : Activity() {
         val names = slots.map { playerNames[teamIndex * 4 + it] }.toTypedArray()
         AlertDialog.Builder(this).setTitle("Choose player to remove").setItems(names) { _, choice ->
             val removed = slots[choice]
-            for (slot in removed until count - 1) playerNames[teamIndex * 4 + slot] = playerNames[teamIndex * 4 + slot + 1]
-            playerNames[teamIndex * 4 + count - 1] = ""; playerCounts[teamIndex] = (count - 1).coerceAtLeast(0)
+            for (slot in removed until count - 1) {
+                val destination = teamIndex * 4 + slot
+                val source = teamIndex * 4 + slot + 1
+                playerNames[destination] = playerNames[source]
+                playerKills[destination] = playerKills[source]
+            }
+            val lastSlotIndex = teamIndex * 4 + count - 1
+            playerNames[lastSlotIndex] = ""
+            playerKills[lastSlotIndex] = 0
+            playerCounts[teamIndex] = (count - 1).coerceAtLeast(0)
             val editor = scorePreferences.edit().putInt("player_count_$teamIndex", playerCounts[teamIndex])
-            for (slot in 0 until 4) { val p = teamIndex * 4 + slot; editor.putString("player_name_$p", playerNames[p]) }
+            for (slot in 0 until 4) {
+                val p = teamIndex * 4 + slot
+                editor.putString("player_name_$p", playerNames[p]).putInt("player_kills_$p", playerKills[p])
+            }
             editor.apply(); refreshPlayerNames(); refreshScoreBoard(); status.text = "Status: Player removed from " + teamNames[teamIndex] + "."
         }.setNegativeButton("CANCEL", null).show()
     }
@@ -639,7 +690,7 @@ class MainActivity : Activity() {
                     val index = teamIndex * 4 + slot
                     val name = field.text.toString().trim()
                     playerNames[index] = name
-                    editor.putString("player_name_$index", name)
+                    editor.putString("player_name_$index", name).putInt("player_kills_$index", playerKills[index])
                 }
                 if (addNewPlayer) playerCounts[teamIndex] = fieldCount
                 editor.putInt("player_count_$teamIndex", playerCounts[teamIndex])
@@ -648,6 +699,29 @@ class MainActivity : Activity() {
                 refreshScoreBoard()
                 status.text = "Status: Player names saved for ${teamNames[teamIndex]}."
             }
+            .show()
+    }
+
+
+    private fun showPlayerStatistics() {
+        val rows = (0 until activeTeamCount).flatMap { team ->
+            (0 until playerCounts[team]).mapNotNull { slot ->
+                val index = team * 4 + slot
+                val name = playerNames[index].takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                Triple(name, teamNames[team], playerKills[index])
+            }
+        }.sortedWith(compareByDescending<Triple<String, String, Int>> { it.third }.thenBy { it.second }.thenBy { it.first })
+        val message = if (rows.isEmpty()) {
+            "No registered players yet. Add player names to start tracking kills."
+        } else {
+            rows.mapIndexed { rank, row ->
+                "${rank + 1}. ${row.first} — ${row.third} kills · ${row.second}"
+            }.joinToString("\n")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("PLAYER STATISTICS · TOTAL KILLS")
+            .setMessage(message)
+            .setPositiveButton("CLOSE", null)
             .show()
     }
 
