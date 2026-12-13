@@ -306,13 +306,16 @@ class MainActivity : Activity() {
         scoreBoard.text = if (activeTeamCount == 0) {
             "No teams added yet."
         } else {
-            (0 until activeTeamCount).joinToString("\n") { index ->
-                val names = (0 until playerCounts[index]).mapNotNull { slot ->
-                    playerNames[index * 4 + slot].takeIf { it.isNotBlank() }
+            (0 until activeTeamCount)
+                .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenBy { it })
+                .mapIndexed { rank, index ->
+                    val names = (0 until playerCounts[index]).mapNotNull { slot ->
+                        playerNames[index * 4 + slot].takeIf { it.isNotBlank() }
+                    }
+                    val roster = if (names.isEmpty()) "" else " · " + names.joinToString(", ")
+                    "${rank + 1}. ${teamNames[index]}   ${teamPoints[index]} pts$roster"
                 }
-                val roster = if (names.isEmpty()) "" else " · " + names.joinToString(", ")
-                "${teamNames[index]}   ${teamPoints[index]} pts$roster"
-            }
+                .joinToString("\n")
         }
     }
 
