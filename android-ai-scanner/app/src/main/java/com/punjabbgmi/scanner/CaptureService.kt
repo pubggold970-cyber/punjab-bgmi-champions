@@ -91,8 +91,7 @@ class CaptureService : Service() {
     }
 
     private fun runOcr(frame: Image) {
-        var bitmap: Bitmap? = null
-        try {
+        val bitmap: Bitmap = try {
             val plane = frame.planes.firstOrNull()
                 ?: throw IllegalStateException("Screen frame has no pixel plane")
             val pixelStride = plane.pixelStride
@@ -101,7 +100,7 @@ class CaptureService : Service() {
             val padded = Bitmap.createBitmap(paddedWidth, frame.height, Bitmap.Config.ARGB_8888)
             plane.buffer.rewind()
             padded.copyPixelsFromBuffer(plane.buffer)
-            bitmap = if (paddedWidth == frame.width) padded else {
+            if (paddedWidth == frame.width) padded else {
                 val cropped = Bitmap.createBitmap(padded, 0, 0, frame.width, frame.height)
                 padded.recycle()
                 cropped
@@ -133,7 +132,7 @@ class CaptureService : Service() {
                 updateNotification("Screen capture active · OCR scan error")
             }
             .addOnCompleteListener {
-                bitmap?.recycle()
+                bitmap.recycle()
                 ocrBusy.set(false)
             }
     }
