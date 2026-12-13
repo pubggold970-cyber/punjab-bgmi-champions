@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private var candidateReady = false
     private var activeTeamCount = 0
     private var currentMatch = 1
+    private var matchEnded = false
     private val matchStartPoints = IntArray(16)
     private lateinit var matchStatus: TextView
     private val teamNames = MutableList(16) { "Team %02d".format(it + 1) }
@@ -68,6 +69,7 @@ class MainActivity : Activity() {
         scorePreferences = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
         activeTeamCount = scorePreferences.getInt("active_team_count", 0).coerceIn(0, 16)
         currentMatch = scorePreferences.getInt("current_match", 1).coerceAtLeast(1)
+        matchEnded = scorePreferences.getBoolean("match_ended", false)
         for (index in teamPoints.indices) {
             teamPoints[index] = scorePreferences.getInt("team_$index", 0)
             matchStartPoints[index] = scorePreferences.getInt("match_start_points_$index", 0)
@@ -147,6 +149,10 @@ class MainActivity : Activity() {
             text = "START NEXT MATCH · KEEP TOTAL POINTS"
             setOnClickListener { startNextMatch() }
         }
+        val endMatch = Button(this).apply {
+            text = "END MATCH · SAVE RESULT"
+            setOnClickListener { confirmEndMatch() }
+        }
         val matchHistory = Button(this).apply {
             text = "VIEW MATCH HISTORY · SEPARATE FROM LIVE LEADERBOARD"
             setOnClickListener { showMatchHistory() }
@@ -166,7 +172,9 @@ class MainActivity : Activity() {
         val confirm = Button(this).apply {
             text = "CONFIRM 1 KILL (+1 POINT)"
             setOnClickListener {
-                if (!candidateReady) {
+                if (matchEnded) {
+                    status.text = "Status: This match has ended. Start the next match before adding more points."
+                } else if (!candidateReady) {
                     status.text = "Status: No possible kill-feed text to review yet."
                 } else {
                     if (activeTeamCount == 0 || teamSpinner.selectedItemPosition < 0) {
@@ -208,6 +216,7 @@ class MainActivity : Activity() {
         layout.addView(undoPoint)
         layout.addView(matchStatus)
         layout.addView(nextMatch)
+        layout.addView(endMatch)
         layout.addView(matchHistory)
         layout.addView(shareLeaderboard)
         layout.addView(finalResult)
@@ -310,31 +319,62 @@ class MainActivity : Activity() {
         status.text = "Status: Final result ready to share. Points have not been changed."
     }
 
-    private fun startNextMatch() {
-        if (activeTeamCount == 0) {
-            status.text = "Status: Add teams before starting the next match."
-            return
-        }
-        val completedMatch = currentMatch
+    private fun saveCurrentMatchHistory(): Boolean {
+        val key = "match_history_$currentMatch"
+        if (scorePreferences.contains(key)) return false
         val historyLines = (0 until activeTeamCount).map { index ->
             val encodedName = Base64.encodeToString(teamNames[index].toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
             val matchPoints = (teamPoints[index] - matchStartPoints[index]).coerceAtLeast(0)
             "$encodedName:$matchPoints"
         }
-        scorePreferences.edit().putString("match_history_$completedMatch", historyLines.joinToString(";")).apply()
-        for (index in teamPoints.indices) {
-            matchStartPoints[index] = teamPoints[index]
-            scorePreferences.edit().putInt("match_start_points_$index", matchStartPoints[index]).apply()
-        }
-        currentMatch += 1
-        scorePreferences.edit().putInt("current_match", currentMatch).apply()
-        matchStatus.text = "CURRENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD"
-        status.text = "Status: Match $currentMatch started. All teams' total points are unchanged."
+        scorePreferences.edit().putString(key, historyLines.joinToString(";")).apply()
+        return true
     }
 
+    private fun confirmEndMatch() {
+        if (activeTeamCount == 0) {
+            status.text = "Status: Add teams before ending a match."
+            return
+        }
+        if (matchEnded || scorePreferences.contains("match_history_$currentMatch")) {
+            status.text = "Status: Match $currentMatch is already saved. No duplicate record created."
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("End Match $currentMatch?")
+            .setMessage("Save this match's points to Match History? The live leaderboard totals will stay unchanged. You cannot add more points to this match after ending it.")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("END & SAVE") { _, _ ->
+                saveCurrentMatchHistory()
+                matchEnded = true
+                scorePreferences.edit().putBoolean("match_ended", true).apply()
+                status.text = "Status: Match $currentMatch saved to history. Live total points unchanged."
+            }
+            .show()
+    }
+
+    private fun startNextMatch() {
+        if (activeTeamCount == 0) {
+            status.text = "Status: Add teams before starting the next match."
+            return
+        }
+        if (!matchEnded) saveCurrentMatchHistory()
+        for (index in teamPoints.indices) {
+            matchStartPoints[index] = teamPoints[index]
+        }
+        val editor = scorePreferences.edit().putBoolean("match_ended", false)
+        for (index in teamPoints.indices) {
+            editor.putInt("match_start_points_$index", matchStartPoints[index])
+        }
+        currentMatch += 1
+        matchEnded = false
+        editor.putInt("current_match", currentMatch).apply()
+        matchStatus.text = "CURRENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD"
+        status.text = "Status: Match $currentMatch started. Previous match saved separately; total points unchanged."
+    }
 
     private fun showMatchHistory() {
-        val history = (1 until currentMatch).mapNotNull { match ->
+        val history = (1..currentMatch).mapNotNull { match ->
             val saved = scorePreferences.getString("match_history_$match", null) ?: return@mapNotNull null
             val rows = saved.split(";").mapNotNull { item ->
                 val parts = item.split(":", limit = 2)
@@ -350,7 +390,7 @@ class MainActivity : Activity() {
         if (history.isEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle("MATCH HISTORY")
-                .setMessage("No completed match has been saved yet. Match results are saved here only when you tap START NEXT MATCH. This history does not appear on the live leaderboard and does not add points.")
+                .setMessage("No completed match has been saved yet. Use END MATCH · SAVE RESULT to save the current match. This history does not appear on the live leaderboard and does not add points.")
                 .setPositiveButton("OK", null)
                 .show()
             return
@@ -386,8 +426,9 @@ class MainActivity : Activity() {
                     matchStartPoints[index] = 0
                 }
                 currentMatch = 1
+                matchEnded = false
                 matchStatus.text = "CURRENT MATCH: 1 · TOTAL POINTS CARRY FORWARD"
-                val editor = scorePreferences.edit().putInt("current_match", currentMatch).remove("last_confirmed_team")
+                val editor = scorePreferences.edit().putInt("current_match", currentMatch).putBoolean("match_ended", false).remove("last_confirmed_team")
                 for (match in 1..100) editor.remove("match_history_$match")
                 for (index in teamPoints.indices) {
                     editor.putInt("team_$index", 0).putInt("match_start_points_$index", 0)
