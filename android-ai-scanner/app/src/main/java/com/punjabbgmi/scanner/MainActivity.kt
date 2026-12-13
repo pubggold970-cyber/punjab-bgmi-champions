@@ -429,9 +429,15 @@ class MainActivity : Activity() {
         val day = scorePreferences.getInt("cloud_day", 1).coerceIn(1, 3)
         val match = scorePreferences.getInt("cloud_match", currentMatch).coerceIn(1, 10)
         val teamRows = JSONArray()
+        val currentMatchPoints = (0 until activeTeamCount).map { i -> (teamPoints[i] - matchStartPoints[i]).coerceAtLeast(0) }
+        val rankedTeams = (0 until activeTeamCount).sortedWith(
+            compareByDescending<Int> { currentMatchPoints[it] }.thenBy { it }
+        )
+        val livePlacement = IntArray(activeTeamCount)
+        rankedTeams.forEachIndexed { rank, teamIndex -> livePlacement[teamIndex] = rank + 1 }
         for (i in 0 until activeTeamCount) {
             teamRows.put(JSONObject().put("team_no", i + 1).put("team_name", teamNames[i])
-                .put("kills", teamPoints[i]).put("placement", scorePreferences.getInt("eliminated_rank_${currentMatch}_$i", activeTeamCount)))
+                .put("kills", currentMatchPoints[i]).put("placement", livePlacement[i]))
         }
         val events = JSONArray().put(JSONObject().put("event_key", "android-eliminated-m${currentMatch}-t${team + 1}")
             .put("event_type", "eliminated").put("team_no", team + 1).put("elimination_rank", position).put("victim_name", teamNames[team]))
