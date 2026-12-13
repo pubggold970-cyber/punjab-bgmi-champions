@@ -31,7 +31,7 @@ class MainActivity : Activity() {
             val text = intent?.getStringExtra(CaptureService.EXTRA_OCR_TEXT).orEmpty()
             if (text.isBlank()) return
             recognized.text = text
-            val possibleLine = text.split("|", "\\n")
+            val possibleLine = text.split("|", "\n")
                 .map { it.trim() }
                 .firstOrNull { line ->
                     val lower = line.lowercase()
@@ -84,7 +84,8 @@ class MainActivity : Activity() {
                     val selected = teamSpinner.selectedItemPosition
                     teamPoints[selected] += 1
                     refreshScoreBoard()
-                    status.text = "Status: 1 kill manually confirmed for ${teamNames[selected]}."
+                    candidateReady = false
+                    status.text = "Status: 1 kill manually confirmed for ${teamNames[selected]}. Review a new feed before confirming again."
                 }
             }
         }
@@ -129,7 +130,7 @@ class MainActivity : Activity() {
         if (!::scoreBoard.isInitialized) return
         scoreBoard.text = teamNames.mapIndexed { index, name ->
             "$name   ${teamPoints[index]} pts"
-        }.joinToString("\\n")
+        }.joinToString("\n")
     }
 
     override fun onStart() {
