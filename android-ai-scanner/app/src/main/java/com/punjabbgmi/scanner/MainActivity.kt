@@ -132,6 +132,10 @@ class MainActivity : Activity() {
             text = "REMOVE PLAYER"
             setOnClickListener { removeSelectedPlayer() }
         }
+        val undoPoint = Button(this).apply {
+            text = "UNDO LAST POINT"
+            setOnClickListener { undoLastPoint() }
+        }
         val confirm = Button(this).apply {
             text = "CONFIRM 1 KILL (+1 POINT)"
             setOnClickListener {
@@ -144,7 +148,7 @@ class MainActivity : Activity() {
                     }
                     val selected = teamSpinner.selectedItemPosition
                     teamPoints[selected] += 1
-                    scorePreferences.edit().putInt("team_$selected", teamPoints[selected]).apply()
+                    scorePreferences.edit().putInt("team_$selected", teamPoints[selected]).putInt("last_confirmed_team", selected).apply()
                     refreshScoreBoard()
                     candidateReady = false
                     status.text = "Status: 1 kill manually confirmed for ${teamNames[selected]}. Review a new feed before confirming again."
@@ -174,6 +178,7 @@ class MainActivity : Activity() {
         layout.addView(editPlayers)
         layout.addView(removePlayer)
         layout.addView(confirm)
+        layout.addView(undoPoint)
         layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
         layout.addView(scoreBoard)
         layout.addView(note)
@@ -198,6 +203,26 @@ class MainActivity : Activity() {
         status.text = "${teamNames[newIndex]} added."
     }
 
+    private fun undoLastPoint() {
+        val lastTeam = scorePreferences.getInt("last_confirmed_team", -1)
+        if (lastTeam !in 0 until activeTeamCount) {
+            status.text = "Status: No recent point available to undo."
+            return
+        }
+        if (teamPoints[lastTeam] <= 0) {
+            scorePreferences.edit().remove("last_confirmed_team").apply()
+            status.text = "Status: That team's points are already zero."
+            return
+        }
+        teamPoints[lastTeam] -= 1
+        scorePreferences.edit()
+            .putInt("team_$lastTeam", teamPoints[lastTeam])
+            .remove("last_confirmed_team")
+            .apply()
+        refreshScoreBoard()
+        status.text = "Status: Last point removed from " + teamNames[lastTeam] + "."
+    }
+
     private fun removeSelectedTeam() {
         if (activeTeamCount == 0 || teamSpinner.selectedItemPosition < 0) { status.text = "Status: No team to remove."; return }
         val selected = teamSpinner.selectedItemPosition
@@ -211,6 +236,7 @@ class MainActivity : Activity() {
                 teamNames[15] = "Team 16"; teamPoints[15] = 0; playerCounts[15] = 0
                 for (slot in 0 until 4) playerNames[60 + slot] = ""
                 activeTeamCount--
+                scorePreferences.edit().remove("last_confirmed_team").apply()
                 val editor = scorePreferences.edit().putInt("active_team_count", activeTeamCount)
                 for (index in 0 until 16) {
                     editor.putString("team_name_$index", teamNames[index]).putInt("team_$index", teamPoints[index]).putInt("player_count_$index", playerCounts[index])
