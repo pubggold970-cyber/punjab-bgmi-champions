@@ -30,7 +30,7 @@ const board = document.getElementById("board");
 const statusEl = document.getElementById("status");
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 async function loadBoard(){
- const [{data,error},{data:elimData}]=await Promise.all([client.from("live_leaderboard").select("team_id,team_no,team_name,total_kills,total_points,matches_played,latest_placement").order("total_points",{ascending:false}).order("total_kills",{ascending:false}).order("team_no",{ascending:true}),fetch("https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbcc-public-board?day_no=1&match_no=1",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)]);
+ const [{data,error},elimData]=await Promise.all([client.from("live_leaderboard").select("team_id,team_no,team_name,total_kills,total_points,matches_played,latest_placement").order("total_points",{ascending:false}).order("total_kills",{ascending:false}).order("team_no",{ascending:true}),fetch("https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbcc-public-board?day_no=1&match_no=1",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)]);
  if(error){statusEl.textContent="Leaderboard connection issue: "+error.message;return;}
  const eliminated=new Map((elimData?.teams||[]).filter(t=>t.eliminated&&t.elimination_rank).map(t=>[Number(t.team_no),Number(t.elimination_rank)]));
  if(!data?.length){board.innerHTML='<tr><td colspan="6" class="muted">No team records found yet.</td></tr>';statusEl.textContent="Connected · waiting for match results";return;}
