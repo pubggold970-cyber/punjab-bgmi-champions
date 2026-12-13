@@ -37,6 +37,8 @@ class MainActivity : Activity() {
     private var activeTeamCount = 0
     private var currentMatch = 1
     private var matchEnded = false
+    private var candidateFingerprint = ""
+    private val confirmedFeedEvents = mutableSetOf<String>()
     private val matchStartPoints = IntArray(16)
     private lateinit var matchStatus: TextView
     private val teamNames = MutableList(16) { "Team %02d".format(it + 1) }
@@ -54,9 +56,16 @@ class MainActivity : Activity() {
                         .any { keyword -> lower.contains(keyword) }
                 }
             if (possibleLine != null) {
-                candidate.text = "Possible kill-feed text (check manually):\n$possibleLine"
-                candidateReady = true
+                candidateFingerprint = normalizeFeedEvent(possibleLine)
+                if (candidateFingerprint in confirmedFeedEvents) {
+                    candidate.text = "DUPLICATE FEED IGNORED — already confirmed in Match $currentMatch:\n$possibleLine"
+                    candidateReady = false
+                } else {
+                    candidate.text = "Possible kill-feed text (manual check required):\n$possibleLine"
+                    candidateReady = true
+                }
             } else {
+                candidateFingerprint = ""
                 candidate.text = "No clear kill-feed wording found. BGMI may show names and weapon icons without these words."
                 candidateReady = false
             }
@@ -70,6 +79,7 @@ class MainActivity : Activity() {
         activeTeamCount = scorePreferences.getInt("active_team_count", 0).coerceIn(0, 16)
         currentMatch = scorePreferences.getInt("current_match", 1).coerceAtLeast(1)
         matchEnded = scorePreferences.getBoolean("match_ended", false)
+        loadConfirmedFeedEvents()
         for (index in teamPoints.indices) {
             teamPoints[index] = scorePreferences.getInt("team_$index", 0)
             matchStartPoints[index] = scorePreferences.getInt("match_start_points_$index", 0)
@@ -182,6 +192,13 @@ class MainActivity : Activity() {
                         return@setOnClickListener
                     }
                     val selected = teamSpinner.selectedItemPosition
+                    if (candidateFingerprint.isBlank() || candidateFingerprint in confirmedFeedEvents) {
+                        candidateReady = false
+                        status.text = "Status: Duplicate or invalid feed line blocked. No point added."
+                        return@setOnClickListener
+                    }
+                    confirmedFeedEvents.add(candidateFingerprint)
+                    saveConfirmedFeedEvents()
                     teamPoints[selected] += 1
                     scorePreferences.edit().putInt("team_$selected", teamPoints[selected]).putInt("last_confirmed_team", selected).apply()
                     refreshScoreBoard()
@@ -319,6 +336,24 @@ class MainActivity : Activity() {
         status.text = "Status: Final result ready to share. Points have not been changed."
     }
 
+    private fun normalizeFeedEvent(line: String): String =
+        line.lowercase()
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+            .replace(Regex("\\s+"), " ")
+
+    private fun loadConfirmedFeedEvents() {
+        confirmedFeedEvents.clear()
+        val saved = scorePreferences.getString("confirmed_feed_events_$currentMatch", "").orEmpty()
+        if (saved.isNotBlank()) confirmedFeedEvents.addAll(saved.split("\\n").filter { it.isNotBlank() })
+    }
+
+    private fun saveConfirmedFeedEvents() {
+        scorePreferences.edit()
+            .putString("confirmed_feed_events_$currentMatch", confirmedFeedEvents.joinToString("\\n"))
+            .apply()
+    }
+
     private fun saveCurrentMatchHistory(): Boolean {
         val key = "match_history_$currentMatch"
         if (scorePreferences.contains(key)) return false
@@ -368,6 +403,10 @@ class MainActivity : Activity() {
         }
         currentMatch += 1
         matchEnded = false
+        confirmedFeedEvents.clear()
+        candidateFingerprint = ""
+        candidateReady = false
+        editor.putString("confirmed_feed_events_$currentMatch", "")
         editor.putInt("current_match", currentMatch).apply()
         matchStatus.text = "CURRENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD"
         status.text = "Status: Match $currentMatch started. Previous match saved separately; total points unchanged."
@@ -427,9 +466,15 @@ class MainActivity : Activity() {
                 }
                 currentMatch = 1
                 matchEnded = false
+                confirmedFeedEvents.clear()
+                candidateFingerprint = ""
+                candidateReady = false
                 matchStatus.text = "CURRENT MATCH: 1 · TOTAL POINTS CARRY FORWARD"
                 val editor = scorePreferences.edit().putInt("current_match", currentMatch).putBoolean("match_ended", false).remove("last_confirmed_team")
-                for (match in 1..100) editor.remove("match_history_$match")
+                for (match in 1..100) {
+                    editor.remove("match_history_$match")
+                    editor.remove("confirmed_feed_events_$match")
+                }
                 for (index in teamPoints.indices) {
                     editor.putInt("team_$index", 0).putInt("match_start_points_$index", 0)
                 }
