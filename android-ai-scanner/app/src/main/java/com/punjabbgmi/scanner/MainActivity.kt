@@ -10,6 +10,8 @@ import android.content.SharedPreferences
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.net.Uri
 import android.widget.ArrayAdapter
 import android.widget.AdapterView
 import android.widget.Button
@@ -91,7 +93,7 @@ class MainActivity : Activity() {
         status = label("Status: Not started. Start capture and approve Android's screen-sharing prompt.", 16f)
         val start = Button(this).apply {
             text = "START SCREEN CAPTURE"
-            setOnClickListener { startActivityForResult(manager.createScreenCaptureIntent(), requestCode) }
+            setOnClickListener { if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this@MainActivity)) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName))); status.text = "Allow display over other apps, then tap START SCREEN CAPTURE again." } else { startActivityForResult(manager.createScreenCaptureIntent(), requestCode) } }
         }
         val stop = Button(this).apply {
             text = "STOP CAPTURE"
