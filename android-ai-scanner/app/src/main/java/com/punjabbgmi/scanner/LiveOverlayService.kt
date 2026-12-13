@@ -91,18 +91,6 @@ class LiveOverlayService : Service() {
             leftMargin = dp(7); topMargin = dp(5)
         })
 
-        val left = panel(0xCC071A42.toInt())
-        left.addView(label("TEAM PLAYERS  ·  MATCH KILLS", 8.5f, 0xFFFFD447.toInt(), true))
-        teams.forEach { team ->
-            left.addView(label(team.name.take(18), 11f, Color.WHITE, true))
-            team.players.forEach { player ->
-                left.addView(label("  ${player.first.take(17)}   ${player.second}", 10f, 0xFFDCE8FF.toInt()))
-            }
-        }
-        host.addView(left, FrameLayout.LayoutParams(dp(205), -2, Gravity.TOP or Gravity.LEFT).apply {
-            leftMargin = dp(7); topMargin = dp(72)
-        })
-
         // Keep the native BGMI minimap unobstructed at the upper-right.
         // The PBC leaderboard begins below the minimap, matching the supplied reference.
         val right = panel(0xE6071740.toInt())
