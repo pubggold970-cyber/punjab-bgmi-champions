@@ -11,7 +11,9 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.WindowManager
 
@@ -19,10 +21,12 @@ class CaptureService : Service() {
     private var projection: MediaProjection? = null
     private var reader: ImageReader? = null
     private var display: VirtualDisplay? = null
+    private var frameCount = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
-        startForeground(31, notification("BGMI screen capture is active"))
+        startForeground(NOTIFICATION_ID, notification("BGMI screen capture is starting"))
         val code = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val data = if (Build.VERSION.SDK_INT >= 33) {
             intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -41,17 +45,34 @@ class CaptureService : Service() {
             override fun onStop() {
                 stopSelf()
             }
-        }, android.os.Handler(mainLooper))
+        }, mainHandler)
+
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
         val width = metrics.widthPixels
         val height = metrics.heightPixels
+
         reader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
+        reader?.setOnImageAvailableListener({ source ->
+            // Always acquire and close the newest frame. This proves the capture
+            // pipeline is receiving frames and prevents the ImageReader queue filling.
+            source.acquireLatestImage()?.use { frame ->
+                frameCount += 1
+                if (frameCount == 1L) {
+                    updateNotification("Screen capture connected · frames are arriving")
+                } else if (frameCount % 300L == 0L) {
+                    updateNotification("Screen capture active · $frameCount frames received")
+                }
+                // Next milestone: pass selected frames to on-device OCR.
+            }
+        }, mainHandler)
+
         display = projection?.createVirtualDisplay(
             "PunjabBGMI-Capture", width, height, metrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, mainHandler
         )
+        updateNotification("Screen capture active · waiting for frames")
         return START_NOT_STICKY
     }
 
@@ -60,6 +81,11 @@ class CaptureService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "BGMI Screen Capture", NotificationManager.IMPORTANCE_LOW)
         )
+    }
+
+    private fun updateNotification(message: String) {
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID, notification(message))
     }
 
     private fun notification(message: String): Notification =
@@ -80,6 +106,7 @@ class CaptureService : Service() {
         }
 
     override fun onDestroy() {
+        reader?.setOnImageAvailableListener(null, null)
         display?.release()
         reader?.close()
         projection?.stop()
@@ -92,5 +119,6 @@ class CaptureService : Service() {
         const val EXTRA_RESULT_CODE = "capture_result_code"
         const val EXTRA_RESULT_DATA = "capture_result_data"
         private const val CHANNEL_ID = "bgmi_capture"
+        private const val NOTIFICATION_ID = 31
     }
 }
