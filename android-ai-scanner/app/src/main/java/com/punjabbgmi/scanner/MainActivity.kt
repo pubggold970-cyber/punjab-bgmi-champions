@@ -1,6 +1,7 @@
 package com.punjabbgmi.scanner
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -22,11 +24,12 @@ class MainActivity : Activity() {
     private lateinit var candidate: TextView
     private lateinit var teamSpinner: Spinner
     private lateinit var scoreBoard: TextView
+    private lateinit var teamAdapter: ArrayAdapter<String>
     private val requestCode = 701
     private val teamPoints = IntArray(16)
     private lateinit var scorePreferences: SharedPreferences
     private var candidateReady = false
-    private val teamNames = (1..16).map { "Team %02d".format(it) }
+    private val teamNames = MutableList(16) { "Team %02d".format(it + 1) }
 
     private val ocrReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -56,6 +59,7 @@ class MainActivity : Activity() {
         scorePreferences = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
         for (index in teamPoints.indices) {
             teamPoints[index] = scorePreferences.getInt("team_$index", 0)
+            teamNames[index] = scorePreferences.getString("team_name_$index", teamNames[index]) ?: teamNames[index]
         }
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val layout = LinearLayout(this).apply {
@@ -78,8 +82,11 @@ class MainActivity : Activity() {
         }
         recognized = panel("Waiting for screen text…")
         candidate = panel("No candidate yet. OCR text will appear here for review.")
-        teamSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, teamNames)
+        teamAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, teamNames)
+        teamSpinner = Spinner(this).apply { adapter = teamAdapter }
+        val renameTeam = Button(this).apply {
+            text = "RENAME SELECTED TEAM"
+            setOnClickListener { showRenameTeamDialog() }
         }
         val confirm = Button(this).apply {
             text = "CONFIRM 1 KILL (+1 POINT)"
@@ -109,11 +116,39 @@ class MainActivity : Activity() {
         layout.addView(candidate)
         layout.addView(label("SELECT THE TEAM THAT GOT THE KILL", 14f, 0xFFF3C45B.toInt()))
         layout.addView(teamSpinner)
+        layout.addView(renameTeam)
         layout.addView(confirm)
         layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
         layout.addView(scoreBoard)
         layout.addView(note)
         setContentView(ScrollView(this).apply { addView(layout) })
+    }
+
+
+    private fun showRenameTeamDialog() {
+        val selected = teamSpinner.selectedItemPosition
+        val input = EditText(this).apply {
+            setText(teamNames[selected])
+            setSelection(text.length)
+            hint = "Enter team name"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Rename ${teamNames[selected]}")
+            .setView(input)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("SAVE") { _, _ ->
+                val newName = input.text.toString().trim()
+                if (newName.isNotEmpty()) {
+                    teamNames[selected] = newName
+                    scorePreferences.edit().putString("team_name_$selected", newName).apply()
+                    teamAdapter.notifyDataSetChanged()
+                    refreshScoreBoard()
+                    status.text = "Status: Team name saved."
+                } else {
+                    status.text = "Status: Team name cannot be empty."
+                }
+            }
+            .show()
     }
 
     private fun label(value: String, size: Float, color: Int = 0xFFFFFFFF.toInt()) =
