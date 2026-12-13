@@ -37,8 +37,8 @@ async function readCloud(){
   if(!data.ok||!Array.isArray(data.teams))throw new Error(data.error||'Cloud data unavailable');
   cloudMode=true;
   const live=data.match?.status==='live';
-  const incoming=data.teams.slice().sort((a,b)=>Number(a.team_no)-Number(b.team_no));
-  const rows=incoming.map((found,i)=>({...found,team_no:Number(found.team_no),team_name:live?(found.team_name||('Team '+String(i+1).padStart(2,'0'))):('Team '+String(i+1).padStart(2,'0')),kills:live?Number(found.kills||0):0,points:live?Number(found.points??found.kills??0):0,placement:live?(Number(found.placement)||i+1):i+1}));
+  const incoming=data.teams.slice().sort((a,b)=>Number(b.points??b.kills??0)-Number(a.points??a.kills??0)||Number(b.kills||0)-Number(a.kills||0)||Number(a.team_no)-Number(b.team_no));
+  const rows=incoming.map((found,i)=>({...found,team_no:Number(found.team_no),team_name:live?(found.team_name||('Team '+String(i+1).padStart(2,'0'))):('Team '+String(i+1).padStart(2,'0')),kills:live?Number(found.kills||0):0,points:live?Number(found.points??found.kills??0):0,placement:i+1}));
   const total=live?rows.reduce((n,t)=>n+Number(t.kills||0),0):0;
   document.getElementById('kills').textContent=total;
   document.getElementById('teams').textContent='16/16';
