@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private lateinit var scorePreferences: SharedPreferences
     private var candidateReady = false
     private var activeTeamCount = 0
+    private var currentMatch = 1
+    private lateinit var matchStatus: TextView
     private val teamNames = MutableList(16) { "Team %02d".format(it + 1) }
 
     private val ocrReceiver = object : BroadcastReceiver() {
@@ -63,6 +65,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         scorePreferences = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
         activeTeamCount = scorePreferences.getInt("active_team_count", 0).coerceIn(0, 16)
+        currentMatch = scorePreferences.getInt("current_match", 1).coerceAtLeast(1)
         for (index in teamPoints.indices) {
             teamPoints[index] = scorePreferences.getInt("team_$index", 0)
             teamNames[index] = scorePreferences.getString("team_name_$index", teamNames[index]) ?: teamNames[index]
@@ -136,8 +139,13 @@ class MainActivity : Activity() {
             text = "UNDO LAST POINT"
             setOnClickListener { undoLastPoint() }
         }
+        matchStatus = label("CURRENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD", 15f, 0xFFF3C45B.toInt())
+        val nextMatch = Button(this).apply {
+            text = "START NEXT MATCH · KEEP TOTAL POINTS"
+            setOnClickListener { startNextMatch() }
+        }
         val resetPoints = Button(this).apply {
-            text = "RESET MATCH POINTS"
+            text = "RESET TOURNAMENT POINTS"
             setOnClickListener { confirmResetMatchPoints() }
         }
         val confirm = Button(this).apply {
@@ -183,6 +191,8 @@ class MainActivity : Activity() {
         layout.addView(removePlayer)
         layout.addView(confirm)
         layout.addView(undoPoint)
+        layout.addView(matchStatus)
+        layout.addView(nextMatch)
         layout.addView(resetPoints)
         layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
         layout.addView(scoreBoard)
@@ -228,20 +238,29 @@ class MainActivity : Activity() {
         status.text = "Status: Last point removed from " + teamNames[lastTeam] + "."
     }
 
+    private fun startNextMatch() {
+        currentMatch += 1
+        scorePreferences.edit().putInt("current_match", currentMatch).apply()
+        matchStatus.text = "CURRENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD"
+        status.text = "Status: Match $currentMatch started. All teams' total points are unchanged."
+    }
+
     private fun confirmResetMatchPoints() {
         if (activeTeamCount == 0) {
             status.text = "Status: No teams added yet."
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Reset all match points?")
-            .setMessage("All teams' points will become 0. Team names and player names will stay saved. This cannot be undone.")
+            .setTitle("Reset tournament points?")
+            .setMessage("Use this only when starting a NEW TOURNAMENT. All teams' total points become 0 and match number returns to 1. Team and player names stay saved. This cannot be undone.")
             .setNegativeButton("CANCEL", null)
             .setPositiveButton("RESET POINTS") { _, _ ->
                 for (index in teamPoints.indices) {
                     teamPoints[index] = 0
                 }
-                val editor = scorePreferences.edit().remove("last_confirmed_team")
+                currentMatch = 1
+                matchStatus.text = "CURRENT MATCH: 1 · TOTAL POINTS CARRY FORWARD"
+                val editor = scorePreferences.edit().putInt("current_match", currentMatch).remove("last_confirmed_team")
                 for (index in teamPoints.indices) {
                     editor.putInt("team_$index", 0)
                 }
