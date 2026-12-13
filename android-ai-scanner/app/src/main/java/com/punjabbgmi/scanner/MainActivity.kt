@@ -249,6 +249,7 @@ class MainActivity : Activity() {
         layout.addView(bottomStatsRow)
         layout.addView(note)
         setContentView(ScrollView(this).apply { addView(layout) })
+        receiveCloudSyncIntent(intent)
 
         // Start the permission flow automatically when the app opens. Android still
         // requires the user to approve screen sharing for each capture session.
@@ -258,6 +259,26 @@ class MainActivity : Activity() {
         } else {
             requestScreenCapture(manager)
         }
+    }
+
+    private fun receiveCloudSyncIntent(source: Intent?) {
+        val data = source?.data ?: return
+        if (data.scheme != "pbccscanner" || data.host != "sync") return
+        val token = data.getQueryParameter("token")?.trim().orEmpty()
+        if (token.isBlank()) return
+        val day = data.getQueryParameter("day")?.toIntOrNull()?.coerceIn(1, 3) ?: 1
+        val match = data.getQueryParameter("match")?.toIntOrNull()?.coerceIn(1, 10) ?: 1
+        scorePreferences.edit().putString("cloud_sync_key", token).putInt("cloud_day", day).putInt("cloud_match", match).apply()
+        if (::cloudTokenInput.isInitialized) cloudTokenInput.setText(token)
+        if (::cloudDayInput.isInitialized) cloudDayInput.setText(day.toString())
+        if (::cloudMatchInput.isInitialized) cloudMatchInput.setText(match.toString())
+        if (::status.isInitialized) status.text = "Cloud Sync connected automatically. No manual key entry needed."
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveCloudSyncIntent(intent)
     }
 
     private fun requestScreenCapture(manager: MediaProjectionManager) {
