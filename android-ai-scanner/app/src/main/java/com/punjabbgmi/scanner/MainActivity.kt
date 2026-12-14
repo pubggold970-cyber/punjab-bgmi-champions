@@ -72,6 +72,7 @@ class MainActivity : Activity() {
             if (text.isBlank()) return
             recognized.text = text
             processAutomaticElimination(text)
+            processAutomaticTeamStats(text)
             processAutomaticMatchLifecycle(text)
             processAutomaticKillFeed(text)
             status.text = "Status: Screen capture active · automatic player-name scan running"
@@ -546,6 +547,42 @@ class MainActivity : Activity() {
     }
     // Detect strong BGMI result/lobby screen signals so match history and
     // match transitions do not require organizer button presses.
+    // Read explicit text-backed stats only. Icon-only values are never guessed.
+    private fun processAutomaticTeamStats(text: String) {
+        if (activeTeamCount == 0) return
+        val lines = text.split("|", "\\n").map { it.trim() }.filter { it.isNotBlank() }
+        val editor = scorePreferences.edit()
+        var changed = false
+        for (team in 0 until activeTeamCount) {
+            val name = teamNames[team].trim()
+            if (name.isBlank()) continue
+            val at = lines.indexOfFirst { it.contains(name, ignoreCase = true) }
+            if (at < 0) continue
+            val block = lines.drop(at).take(7).joinToString(" ").uppercase()
+            Regex("(?:WWCD|WIN\\s*RATE|WINRATE)\\s*[: ]*([0-9]{1,3}(?:\\.[0-9])?)\\s*%")
+                .find(block)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.takeIf { it in 0f..100f }?.let {
+                    editor.putFloat("team_win_rate_$team", it); changed = true
+                }
+            val patterns = listOf(
+                "team_grenade_$team" to Regex("(?:GRENADE|GRENADES|FRAG)\\s*[:X-]?\\s*(\\d{1,2})"),
+                "team_smoke_$team" to Regex("(?:SMOKE|SMOKES)\\s*[:X-]?\\s*(\\d{1,2})"),
+                "team_medkit_$team" to Regex("(?:MEDKIT|MED KITS|FIRST AID)\\s*[:X-]?\\s*(\\d{1,2})"),
+                "team_alive_$team" to Regex("ALIVE\\s*[:=]?\\s*(\\d)"),
+                "team_knock_$team" to Regex("(?:KNOCKED|KNOCK)\\s*[:=]?\\s*(\\d)"),
+                "team_dead_$team" to Regex("(?:DEAD|ELIMINATED)\\s*[:=]?\\s*(\\d)")
+            )
+            for ((key, pattern) in patterns) {
+                pattern.find(block)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 0..99 }?.let {
+                    editor.putInt(key, it); changed = true
+                }
+            }
+        }
+        if (changed) {
+            editor.putLong("team_stats_last_ocr_at", System.currentTimeMillis()).apply()
+            syncLiveSnapshotToCloud()
+        }
+    }
+
     private fun processAutomaticMatchLifecycle(text: String) {
         if (activeTeamCount == 0) return
         val normalized = text.lowercase().replace(Regex("\\s+"), " ")
