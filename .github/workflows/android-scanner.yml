@@ -25,19 +25,33 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APK
-        run: gradle -p android-ai-scanner :app:assembleDebug
-      - name: Upload APK
+      - name: Restore permanent Android signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Missing ANDROID_KEYSTORE_BASE64 repository secret."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/punjab-bgmi-upload.jks"
+      - name: Build signed release APK
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/punjab-bgmi-upload.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle -p android-ai-scanner :app:assembleRelease
+      - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: punjab-bgmi-scanner-debug
-          path: android-ai-scanner/app/build/outputs/apk/debug/app-debug.apk
+          name: punjab-bgmi-scanner-release
+          path: android-ai-scanner/app/build/outputs/apk/release/app-release.apk
       - name: Publish installable APK update
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: scanner-v0.4.1
-          name: Punjab BGMI Scanner v0.4.1
-          files: android-ai-scanner/app/build/outputs/apk/debug/app-debug.apk
+          tag_name: scanner-v0.4.2
+          name: Punjab BGMI Scanner v0.4.2
+          files: android-ai-scanner/app/build/outputs/apk/release/app-release.apk
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
