@@ -583,6 +583,37 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun recordAutomaticWinRate(resultText: String) {
+        if (scorePreferences.getBoolean("win_rate_recorded_match_$currentMatch", false)) return
+
+        val normalized = resultText.lowercase()
+        val winnerTeam = (0 until activeTeamCount).firstOrNull { team ->
+            (0 until playerCounts[team]).any { slot ->
+                val player = playerNames[team * 4 + slot].trim()
+                player.length >= 3 && normalized.contains(player.lowercase())
+            }
+        }
+
+        // Count this completed match once for every active team. Only award a win
+        // when a registered player name is actually visible on the result screen.
+        val editor = scorePreferences.edit()
+        for (team in 0 until activeTeamCount) {
+            val matches = scorePreferences.getInt("team_matches_$team", 0) + 1
+            editor.putInt("team_matches_$team", matches)
+            val oldWins = scorePreferences.getInt("team_wins_$team", 0)
+            val wins = oldWins + if (winnerTeam == team) 1 else 0
+            editor.putInt("team_wins_$team", wins)
+            editor.putFloat("team_win_rate_$team", wins * 100f / matches)
+        }
+        editor.putBoolean("win_rate_recorded_match_$currentMatch", true).apply()
+        syncLiveSnapshotToCloud()
+        candidate.text = if (winnerTeam != null) {
+            "MATCH $currentMatch WIN RATE UPDATED · ${teamNames[winnerTeam]} recorded as winner."
+        } else {
+            "MATCH $currentMatch completed · no registered winner name found; no win awarded."
+        }
+    }
+
     private fun processAutomaticMatchLifecycle(text: String) {
         if (activeTeamCount == 0) return
         val normalized = text.lowercase().replace(Regex("\\s+"), " ")
@@ -602,6 +633,7 @@ class MainActivity : Activity() {
             lobbyScreenSightings = 0
             resultScreenSightings = if (resultScreen) resultScreenSightings + 1 else 0
             if (resultScreenSightings >= 3) {
+                recordAutomaticWinRate(text)
                 saveCurrentMatchHistory()
                 matchEnded = true
                 scorePreferences.edit().putBoolean("match_ended", true).apply()
