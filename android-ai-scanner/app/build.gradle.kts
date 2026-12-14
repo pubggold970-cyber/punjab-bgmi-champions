@@ -8,13 +8,26 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        // Keep this ID unchanged so Android recognizes future APKs as updates.
         applicationId = "com.punjabbgmi.scanner"
         minSdk = 26
         targetSdk = 35
-        // Increase versionCode for every installable update.
-        versionCode = 4
-        versionName = "0.4.1"
+        versionCode = 5
+        versionName = "0.4.2"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file(System.getenv("ANDROID_KEYSTORE_FILE") ?: "missing-keystore.jks")
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     compileOptions {
