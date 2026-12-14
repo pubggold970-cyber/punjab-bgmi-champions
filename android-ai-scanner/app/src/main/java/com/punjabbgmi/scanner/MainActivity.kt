@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var updateInfo: TextView
     private lateinit var installUpdateButton: Button
+    private lateinit var downloadUpdateButton: Button
     private var latestApkUrl: String? = null
     private var updateDownloadId: Long = -1L
     private lateinit var recognized: TextView
@@ -118,7 +119,7 @@ class MainActivity : Activity() {
         val title = label("PUNJAB BGMI CHAMPIONS\nAUTO KILL SCANNER", 21f, 0xFFF3C45B.toInt())
         updateInfo = panel("Checking for app updates…")
         val checkUpdate = Button(this).apply { text = "CHECK FOR APP UPDATES"; setOnClickListener { checkForAppUpdate(true) } }
-        val downloadUpdate = Button(this).apply { text = "DOWNLOAD NEW UPDATE"; isEnabled = false; setOnClickListener { downloadLatestUpdate() } }
+        downloadUpdateButton = Button(this).apply { text = "DOWNLOAD NEW UPDATE"; isEnabled = false; setOnClickListener { downloadLatestUpdate() } }
         installUpdateButton = Button(this).apply { text = "INSTALL DOWNLOADED UPDATE"; isEnabled = false; setOnClickListener { installDownloadedUpdate() } }
 
         status = label("Status: Not started. Start capture and approve Android's screen-sharing prompt.", 16f)
@@ -241,7 +242,7 @@ class MainActivity : Activity() {
         layout.addView(title)
         layout.addView(updateInfo)
         layout.addView(checkUpdate)
-        layout.addView(downloadUpdate)
+        layout.addView(downloadUpdateButton)
         layout.addView(installUpdateButton)
         layout.addView(status)
         layout.addView(start)
@@ -343,7 +344,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 updateInfo.text = message
                 latestApkUrl = apkUrl
-                downloadUpdate.isEnabled = updateAvailable
+                downloadUpdateButton.isEnabled = updateAvailable
                 if (updateAvailable) AlertDialog.Builder(this).setTitle("NEW UPDATE AVAILABLE").setMessage(message).setPositiveButton("DOWNLOAD") { _, _ -> downloadLatestUpdate() }.setNegativeButton("LATER", null).show()
                 else if (showUpToDate && message.startsWith("You’re up to date")) AlertDialog.Builder(this).setMessage(message).setPositiveButton("OK", null).show()
             }
