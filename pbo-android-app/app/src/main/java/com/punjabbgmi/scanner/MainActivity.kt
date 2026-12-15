@@ -961,9 +961,13 @@ class MainActivity : Activity() {
         val match = scorePreferences.getInt("cloud_match", currentMatch).coerceIn(1, 10)
         val teamRows = JSONArray()
         val points = (0 until activeTeamCount).map { i -> (teamPoints[i] - matchStartPoints[i]).coerceAtLeast(0) }
+        val rankedAlive = (0 until activeTeamCount)
+            .filter { scorePreferences.getInt("eliminated_rank_${currentMatch}_$it", 0) == 0 }
+            .sortedWith(compareByDescending<Int> { points[it] }.thenBy { it })
         val placements = IntArray(activeTeamCount)
         for (teamIndex in 0 until activeTeamCount) {
-            placements[teamIndex] = scorePreferences.getInt("eliminated_rank_${currentMatch}_$teamIndex", 0)
+            val actual = scorePreferences.getInt("eliminated_rank_${currentMatch}_$teamIndex", 0)
+            placements[teamIndex] = if (actual > 0) actual else (rankedAlive.indexOf(teamIndex) + 1)
         }
         for (i in 0 until activeTeamCount) {
             teamRows.put(JSONObject().put("team_no", i + 1).put("team_name", teamNames[i])
