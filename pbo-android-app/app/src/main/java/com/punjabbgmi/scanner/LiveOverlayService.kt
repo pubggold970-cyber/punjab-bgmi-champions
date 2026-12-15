@@ -109,6 +109,21 @@ class LiveOverlayService : Service() {
         val survivors = ranked.filterNot { it.index in eliminated }
 
         host.removeAllViews()
+        val lastEliminatedAt = prefs.getLong("last_eliminated_at", 0L)
+        val lastEliminatedName = prefs.getString("last_eliminated_name", "").orEmpty()
+        val lastEliminatedRank = prefs.getInt("last_eliminated_rank", 0)
+        if (lastEliminatedAt > 0L && System.currentTimeMillis() - lastEliminatedAt in 0L..6500L &&
+            lastEliminatedName.isNotBlank() && lastEliminatedRank > 0) {
+            val banner = panel(0xF0D50000.toInt()).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(18), dp(10), dp(18), dp(10))
+                addView(label("ELIMINATED", 25f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+                addView(label("#$lastEliminatedRank  $lastEliminatedName", 17f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+            }
+            host.addView(banner, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply {
+                leftMargin = dp(36); rightMargin = dp(36)
+            })
+        }
         val logo = panel(0xCC071A42.toInt()).apply {
             gravity = Gravity.CENTER
             addView(label("♛", 12f, 0xFFFFD447.toInt(), true))
