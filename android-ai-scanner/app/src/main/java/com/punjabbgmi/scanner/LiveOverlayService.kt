@@ -183,7 +183,7 @@ class LiveOverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(4), dp(8), dp(4))
             setBackgroundColor(0xDD071A42.toInt())
-            val pbcMark = LinearLayout(this).apply {
+            val pbcMark = LinearLayout(this@LiveOverlayService).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setPadding(dp(5), dp(1), dp(7), dp(1))
