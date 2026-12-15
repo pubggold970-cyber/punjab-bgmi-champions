@@ -239,7 +239,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("SAVE PBO BACKUP")
-                    .setMessage("This backup includes teams, players, kills, points, match history and cloud sync settings. Keep it private because it may contain your cloud sync key.")
+                    .setMessage("This backup includes PBO teams, players, kills, points and match history. Your private cloud sync key is not exported.")
                     .setPositiveButton("CONTINUE") { _, _ ->
                         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
@@ -1470,6 +1470,8 @@ class MainActivity : Activity() {
                 backup.put("created_at", System.currentTimeMillis())
                 val entries = JSONObject()
                 for ((key, value) in scorePreferences.all) {
+                    // Never place the private cloud sync credential in a portable JSON backup.
+                    if (key == "cloud_sync_key") continue
                     val item = JSONObject()
                     when (value) {
                         is String -> { item.put("type", "string"); item.put("value", value) }
@@ -1504,7 +1506,10 @@ class MainActivity : Activity() {
                 val backup = JSONObject(jsonText)
                 require(backup.optString("format") == "PBO_BACKUP") { "This is not a PBO backup file" }
                 val entries = backup.getJSONObject("preferences")
+                // Preserve the current device's private cloud sync key; it is intentionally not exported.
+                val existingCloudSyncKey = scorePreferences.getString("cloud_sync_key", null)
                 val editor = scorePreferences.edit().clear()
+                if (!existingCloudSyncKey.isNullOrBlank()) editor.putString("cloud_sync_key", existingCloudSyncKey)
                 val keys = entries.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
