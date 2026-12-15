@@ -118,15 +118,6 @@ class LiveOverlayService : Service() {
             leftMargin = dp(7); topMargin = dp(5)
         })
 
-        val header = panel(0xCC071A42.toInt()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(label("TEAMS  $count", 11f, Color.WHITE, true))
-            addView(label("   MATCH  $currentMatch", 11f, 0xFFFFD447.toInt(), true))
-        }
-        host.addView(header, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.LEFT).apply {
-            leftMargin = dp(90); topMargin = dp(14)
-        })
-
         if (survivors.size <= 4 && survivors.isNotEmpty()) {
             // Final teams strip: compact cards, no central FINAL 4 banner.
             val cards = LinearLayout(this).apply {
@@ -185,14 +176,14 @@ class LiveOverlayService : Service() {
             })
         }
 
-        val support = LinearLayout(this).apply {
+        val upi = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(9), dp(5), dp(12), dp(5))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
             setBackgroundColor(0xDD071A42.toInt())
-            addView(label("PUNJAB BGMI CHAMPIONS", 10f, Color.WHITE, true))
+            addView(label("UPI-7814244038", 11f, 0xFFFFD447.toInt(), true))
         }
-        host.addView(support, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.LEFT).apply {
+        host.addView(upi, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.LEFT).apply {
             leftMargin = dp(7); bottomMargin = dp(7)
         })
     }
