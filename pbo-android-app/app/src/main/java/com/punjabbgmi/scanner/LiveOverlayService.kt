@@ -165,7 +165,9 @@ class LiveOverlayService : Service() {
                     alpha = if (isOut) 0.48f else 1f
                 }
                 val fg = if (rank == 0 && !isOut) Color.BLACK else Color.WHITE
-                row.addView(label("${rank + 1}", 10f, fg, true), LinearLayout.LayoutParams(dp(20), -2))
+                val actualPlacement = prefs.getInt("eliminated_rank_${currentMatch}_${team.index}", 0)
+                val displayedRank = if (isOut && actualPlacement > 0) actualPlacement.toString() else "L${rank + 1}"
+                row.addView(label(displayedRank, 10f, fg, true), LinearLayout.LayoutParams(dp(20), -2))
                 row.addView(label(team.name.take(12) + if (isOut) " OUT" else "", 9f, fg, true), LinearLayout.LayoutParams(0, -2, 1f))
                 row.addView(label(team.points.toString(), 10f, fg, true), LinearLayout.LayoutParams(dp(32), -2))
                 row.addView(label(team.kills.toString(), 9f, fg, true), LinearLayout.LayoutParams(dp(28), -2))
