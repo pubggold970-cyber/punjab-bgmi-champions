@@ -66,6 +66,8 @@ class MainActivity : Activity() {
     private val activeFeedEvents = mutableSetOf<String>()
     private val pendingFeedSightings = mutableMapOf<String, Int>()
     private val missingFeedSightings = mutableMapOf<String, Int>()
+    private val activeKnockEvents = mutableSetOf<String>()
+    private val pendingKnockSightings = mutableMapOf<String, Int>()
     private val matchStartPoints = IntArray(16)
     private lateinit var matchStatus: TextView
     private lateinit var cloudTokenInput: EditText
@@ -79,6 +81,7 @@ class MainActivity : Activity() {
             if (text.isBlank()) return
             recognized.text = text
             processAutomaticElimination(text)
+            processAutomaticKnockFeed(text)
             processAutomaticTeamStats(text)
             processAutomaticMatchLifecycle(text)
             processAutomaticKillFeed(text)
@@ -616,6 +619,15 @@ class MainActivity : Activity() {
         if (matches.size != 1) return
         val team = matches.single()
         if (team in eliminationOrder) return
+        val matchedPlayers = (0 until playerCounts[team]).map { slot -> team * 4 + slot }
+            .filter { idx -> playerNames[idx].trim().let { it.length >= 3 && normalized.contains(it.lowercase()) } }
+        val deadEdit = scorePreferences.edit()
+        if (matchedPlayers.isNotEmpty()) {
+            matchedPlayers.forEach { deadEdit.putString("player_status_$it", "DEAD") }
+        } else {
+            (0 until playerCounts[team]).forEach { slot -> deadEdit.putString("player_status_${team * 4 + slot}", "DEAD") }
+        }
+        deadEdit.putInt("team_dead_$team", if (matchedPlayers.isEmpty()) playerCounts[team] else matchedPlayers.size).apply()
         eliminationOrder.add(team)
         val position = (activeTeamCount - eliminationOrder.size + 1).coerceAtLeast(1)
         scorePreferences.edit()
@@ -664,6 +676,57 @@ class MainActivity : Activity() {
             } finally { connection?.disconnect() }
         }
     }
+    // Explicit knock-feed detection: only score a status when a line contains
+    // exactly two registered names plus a knock keyword in two consecutive scans.
+    private fun processAutomaticKnockFeed(text: String) {
+        if (matchEnded || activeTeamCount == 0) return
+        val roster = mutableListOf<Triple<String, Int, Int>>()
+        for (team in 0 until activeTeamCount) for (slot in 0 until playerCounts[team]) {
+            val index = team * 4 + slot
+            val name = playerNames[index].trim()
+            if (name.length >= 3) roster.add(Triple(name, team, index))
+        }
+        val duplicates = roster.groupBy { it.first.lowercase() }
+            .filterValues { rows -> rows.map { it.second }.distinct().size > 1 }.keys
+        val unique = roster.filterNot { it.first.lowercase() in duplicates }
+        val keyword = Regex("(?i)\\b(knocked|knockout|knock out|downed)\\b")
+        val visible = linkedMapOf<String, Triple<String, Int, Int>>()
+        for (line in text.split("|", "\\n").map { it.trim() }) {
+            if (!keyword.containsMatchIn(line)) continue
+            val found = unique.mapNotNull { row ->
+                val match = Regex("(?i)(?<![a-z0-9])" + Regex.escape(row.first) + "(?![a-z0-9])").find(line)
+                if (match == null) null else Triple(match.range.first, row.first, row.third)
+            }.distinctBy { it.second.lowercase() }.sortedBy { it.first }
+            if (found.size != 2) continue
+            val victim = found[1]
+            val team = roster.first { it.third == victim.third }.second
+            val key = normalizeFeedEvent("knock:${found[0].second}>${victim.second}")
+            visible[key] = Triple(victim.second, team, victim.third)
+        }
+        for (key in pendingKnockSightings.keys.toList()) if (key !in visible) pendingKnockSightings.remove(key)
+        for (key in visible.keys) pendingKnockSightings[key] = (pendingKnockSightings[key] ?: 0) + 1
+        val accepted = visible.filter { (key, row) ->
+            key !in activeKnockEvents && (pendingKnockSightings[key] ?: 0) >= 2 &&
+                scorePreferences.getString("player_status_${row.third}", "ALIVE") != "DEAD"
+        }
+        activeKnockEvents.retainAll(visible.keys)
+        activeKnockEvents.addAll(accepted.keys)
+        if (accepted.isEmpty()) return
+        val edit = scorePreferences.edit()
+        for ((_, row) in accepted) {
+            edit.putString("player_status_${row.third}", "KNOCKED")
+            val team = row.second
+            val knocked = (0 until playerCounts[team]).count { slot ->
+                val idx = team * 4 + slot
+                idx == row.third || scorePreferences.getString("player_status_$idx", "ALIVE") == "KNOCKED"
+            }
+            edit.putInt("team_knock_$team", knocked)
+            candidate.text = "KNOCKED · ${row.first} · ${teamNames[team]}"
+        }
+        edit.apply()
+        syncLiveSnapshotToCloud()
+    }
+
     // Detect strong BGMI result/lobby screen signals so match history and
     // match transitions do not require organizer button presses.
     // Read explicit text-backed stats only. Icon-only values are never guessed.
@@ -898,9 +961,10 @@ class MainActivity : Activity() {
         val match = scorePreferences.getInt("cloud_match", currentMatch).coerceIn(1, 10)
         val teamRows = JSONArray()
         val points = (0 until activeTeamCount).map { i -> (teamPoints[i] - matchStartPoints[i]).coerceAtLeast(0) }
-        val ranked = (0 until activeTeamCount).sortedWith(compareByDescending<Int> { points[it] }.thenBy { it })
         val placements = IntArray(activeTeamCount)
-        ranked.forEachIndexed { rank, teamIndex -> placements[teamIndex] = rank + 1 }
+        for (teamIndex in 0 until activeTeamCount) {
+            placements[teamIndex] = scorePreferences.getInt("eliminated_rank_${currentMatch}_$teamIndex", 0)
+        }
         for (i in 0 until activeTeamCount) {
             teamRows.put(JSONObject().put("team_no", i + 1).put("team_name", teamNames[i])
                 .put("kills", points[i]).put("placement", placements[i]))
@@ -1013,8 +1077,13 @@ class MainActivity : Activity() {
         }
         for (index in playerMatchKills.indices) {
             playerMatchKills[index] = 0
-            editor.putInt("player_match_kills_$index", 0)
+            editor.putInt("player_match_kills_$index", 0).putString("player_status_$index", "ALIVE")
         }
+        for (team in 0 until activeTeamCount) {
+            editor.putInt("team_alive_$team", playerCounts[team]).putInt("team_knock_$team", 0).putInt("team_dead_$team", 0)
+        }
+        activeKnockEvents.clear()
+        pendingKnockSightings.clear()
         currentMatch += 1
         matchEnded = false
         activeFeedEvents.clear()
