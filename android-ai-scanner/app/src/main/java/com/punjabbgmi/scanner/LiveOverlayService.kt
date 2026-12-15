@@ -123,7 +123,9 @@ class LiveOverlayService : Service() {
                     addView(label("A ${shortStat(team.alive)}  K ${shortStat(team.knocked)}  D ${shortStat(team.dead)}", 8f, 0xFFFFD447.toInt(), true))
                     addView(label("K ${team.kills}   P ${team.points}", 9f, Color.WHITE, true))
                     if (team.players.isNotEmpty()) {
-                        addView(label(playerKillsLabel(team.players), 7f, 0xFFEAF1FF.toInt()))
+                        addView(label(playerKillsLabel(team.players), 7f, 0xFFEAF1FF.toInt()).apply {
+                            maxLines = 4
+                        })
                     }
                     addView(label("WIN ${team.winRate}", 8f, 0xFFFFD447.toInt(), true))
                 }
@@ -167,7 +169,7 @@ class LiveOverlayService : Service() {
                 if (team.players.isNotEmpty()) {
                     right.addView(label(playerKillsLabel(team.players), 7.5f, 0xFFDCE8FF.toInt()).apply {
                         setPadding(dp(23), dp(0), dp(2), dp(2))
-                        maxLines = 2
+                        maxLines = 4
                     })
                 }
             }
@@ -197,7 +199,7 @@ class LiveOverlayService : Service() {
     }
 
     private fun playerKillsLabel(players: List<Pair<String, Int>>): String =
-        players.joinToString("  •  ") { (name, kills) -> "${name.take(9)}: ${kills}K" }
+        players.joinToString("\n") { (name, kills) -> "${name.take(10)}    ${kills}" }
 
     private fun shortStat(value: Int): String = if (value < 0) "—" else value.toString()
 
