@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private lateinit var playerNamesPanel: TextView
     private lateinit var teamAdapter: ArrayAdapter<String>
     private val requestCode = 701
+    private val faceCameraPermissionCode = 702
     private var autoCaptureRequestLaunched = false
     private var overlayStartPending = true
     private var overlayRunning = false
@@ -475,6 +476,11 @@ class MainActivity : Activity() {
     }
 
     private fun startFloatingOverlay() {
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            status.text = "Allow camera access to show your movable PBO face camera window."
+            requestPermissions(arrayOf(android.Manifest.permission.CAMERA), faceCameraPermissionCode)
+            return
+        }
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
             overlayStartPending = true
             status.text = "Status: Allow display over other apps first."
@@ -483,6 +489,8 @@ class MainActivity : Activity() {
         if (overlayRunning) return
         try {
             startService(Intent(this, LiveOverlayService::class.java))
+            val faceCameraIntent = Intent(this, FaceCameraOverlayService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(faceCameraIntent) else startService(faceCameraIntent)
             overlayRunning = true
             overlayStartPending = false
             status.text = "Status: Floating leaderboard started. Open BGMI Spectator Mode."
@@ -1391,6 +1399,19 @@ class MainActivity : Activity() {
             // Receiver was not registered.
         }
         super.onDestroy()
+    }
+
+    @Deprecated("Legacy callback retained for broad Android compatibility")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == faceCameraPermissionCode) {
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startFloatingOverlay()
+            } else {
+                status.text = "Camera permission denied. PBO leaderboard can still run, but face camera is off."
+                try { startService(Intent(this, LiveOverlayService::class.java)) } catch (_: Exception) {}
+            }
+        }
     }
 
     @Deprecated("Legacy callback retained for broad Android compatibility")
