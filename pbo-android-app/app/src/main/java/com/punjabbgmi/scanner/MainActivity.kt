@@ -1414,7 +1414,7 @@ class MainActivity : Activity() {
         scoreBoard.text = (0 until activeTeamCount)
             .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenBy { it })
             .mapIndexed { rank, index ->
-                "${rank + 1}. ${teamNames[index]}   ${teamPoints[index]} pts"
+                "${rank + 1}. ${teamNames[index]}   ${(0 until playerCounts[index]).sumOf { slot -> playerMatchKills[index * 4 + slot] }} live kills   ${teamPoints[index]} total pts"
             }
             .joinToString("\n")
 
