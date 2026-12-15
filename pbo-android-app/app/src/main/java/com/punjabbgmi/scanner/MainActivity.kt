@@ -635,6 +635,8 @@ class MainActivity : Activity() {
             .putInt("eliminated_rank_${currentMatch}_$team", position)
             .putInt("last_eliminated_team", team)
             .putInt("last_eliminated_rank", position)
+            .putString("last_eliminated_name", teamNames[team])
+            .putLong("last_eliminated_at", System.currentTimeMillis())
             .apply()
         candidate.text = "ELIMINATED · #$position ${teamNames[team]}"
         refreshScoreBoard()
