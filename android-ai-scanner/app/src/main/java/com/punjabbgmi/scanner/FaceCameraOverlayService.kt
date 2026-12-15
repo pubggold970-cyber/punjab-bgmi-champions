@@ -1,0 +1,204 @@
+package com.punjabbgmi.scanner
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.PixelFormat
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.os.Build
+import android.os.IBinder
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.TextureView
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.TextView
+
+class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
+    private lateinit var wm: WindowManager
+    private var window: FrameLayout? = null
+    private var texture: TextureView? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var camera: CameraDevice? = null
+    private var session: CameraCaptureSession? = null
+    private var closing = false
+
+    override fun onCreate() {
+        super.onCreate()
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        createNotification()
+    }
+
+    private fun createNotification() {
+        val channelId = "pbo_face_camera"
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(channelId, "PBO Face Camera", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+        val notification = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }.setContentTitle("PBO Face Camera active")
+            .setContentText("Drag the camera window to move it; pinch with two fingers to resize.")
+            .setSmallIcon(android.R.drawable.presence_video_online)
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(43, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
+        else startForeground(43, notification)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (window == null) showCameraWindow()
+        return START_STICKY
+    }
+
+    private fun showCameraWindow() {
+        val preview = TextureView(this).apply { surfaceTextureListener = this@FaceCameraOverlayService }
+        texture = preview
+        val frame = FrameLayout(this).apply {
+            setBackgroundColor(0xEE101820.toInt())
+            addView(preview, FrameLayout.LayoutParams(-1, -1))
+            addView(TextView(this@FaceCameraOverlayService).apply {
+                text = "PBO FACE CAM  ·  DRAG / PINCH"
+                textSize = 9f
+                setTextColor(0xFFFFFFFF.toInt())
+                setBackgroundColor(0x99000000.toInt())
+                setPadding(6, 4, 6, 4)
+            }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        }
+        window = frame
+        val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
+        val p = WindowManager.LayoutParams(
+            dp(220), dp(145), type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = dp(18); y = dp(110) }
+        params = p
+        attachMoveAndResize(frame, p)
+        try { wm.addView(frame, p) } catch (_: Exception) { stopSelf() }
+    }
+
+    private fun attachMoveAndResize(view: View, p: WindowManager.LayoutParams) {
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var startDistance = 0f
+        var startWidth = p.width
+        var startHeight = p.height
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX; downY = event.rawY
+                    startX = p.x; startY = p.y
+                    startWidth = p.width; startHeight = p.height
+                    true
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (event.pointerCount >= 2) {
+                        startDistance = distance(event)
+                        startWidth = p.width; startHeight = p.height
+                    }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.pointerCount >= 2 && startDistance > 0f) {
+                        val factor = (distance(event) / startDistance).coerceIn(0.65f, 2.2f)
+                        val newWidth = (startWidth * factor).toInt().coerceIn(dp(120), dp(420))
+                        val ratio = startHeight.toFloat() / startWidth.toFloat()
+                        p.width = newWidth
+                        p.height = (newWidth * ratio).toInt().coerceIn(dp(80), dp(300))
+                    } else if (event.pointerCount == 1) {
+                        p.x = startX + (event.rawX - downX).toInt()
+                        p.y = startY + (event.rawY - downY).toInt()
+                    }
+                    try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
+                    true
+                }
+                MotionEvent.ACTION_POINTER_UP -> { startDistance = 0f; true }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { startDistance = 0f; true }
+                else -> true
+            }
+        }
+    }
+
+    private fun distance(e: MotionEvent): Float {
+        if (e.pointerCount < 2) return 0f
+        val dx = e.getX(0) - e.getX(1)
+        val dy = e.getY(0) - e.getY(1)
+        return kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+    }
+
+    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+        openFrontCamera()
+    }
+
+    private fun openFrontCamera() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
+        try {
+            val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT }
+                ?: manager.cameraIdList.firstOrNull() ?: return
+            manager.openCamera(id, object : CameraDevice.StateCallback() {
+                override fun onOpened(device: CameraDevice) {
+                    camera = device
+                    val st = texture?.surfaceTexture ?: return
+                    st.setDefaultBufferSize(640, 480)
+                    val output = Surface(st)
+                    device.createCaptureSession(listOf(output), object : CameraCaptureSession.StateCallback() {
+                        override fun onConfigured(value: CameraCaptureSession) {
+                            session = value
+                            try {
+                                val request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                                    addTarget(output)
+                                    set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                                }.build()
+                                value.setRepeatingRequest(request, null, null)
+                            } catch (_: Exception) {}
+                        }
+                        override fun onConfigureFailed(value: CameraCaptureSession) {}
+                    }, null)
+                }
+                override fun onDisconnected(device: CameraDevice) { device.close(); camera = null }
+                override fun onError(device: CameraDevice, error: Int) { device.close(); camera = null }
+            }, null)
+        } catch (_: SecurityException) { stopSelf() }
+        catch (_: Exception) { stopSelf() }
+    }
+
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
+    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    override fun onDestroy() {
+        closing = true
+        try { session?.stopRepeating() } catch (_: Exception) {}
+        try { session?.close() } catch (_: Exception) {}
+        try { camera?.close() } catch (_: Exception) {}
+        session = null; camera = null
+        window?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        window = null
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
