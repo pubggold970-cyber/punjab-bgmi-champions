@@ -8,11 +8,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.punjabbgmi.scanner"
+        applicationId = "com.pbo.scanner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.4.2"
+        versionCode = 1
+        versionName = "1.0"
     }
 
     signingConfigs {
