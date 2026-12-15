@@ -28,12 +28,23 @@ jobs:
       - name: Restore permanent Android signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
             echo "Missing ANDROID_KEYSTORE_BASE64 repository secret."
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/punjab-bgmi-upload.jks"
+          if [ -z "${KEYSTORE_PASSWORD:-}" ]; then
+            echo "Missing ANDROID_KEYSTORE_PASSWORD repository secret."
+            exit 1
+          fi
+          KEYSTORE_FILE="$RUNNER_TEMP/punjab-bgmi-upload.jks"
+          # GitHub secret values may contain pasted line breaks or spaces.
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+          # Confirm the decoded file is a readable keystore before Gradle runs.
+          keytool -list -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" >/dev/null
+          echo "Signing keystore decoded and verified."
       - name: Build signed release APK
         env:
           ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/punjab-bgmi-upload.jks
