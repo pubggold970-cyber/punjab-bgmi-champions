@@ -46,6 +46,8 @@ class MainActivity : Activity() {
     private lateinit var teamAdapter: ArrayAdapter<String>
     private val requestCode = 701
     private val faceCameraPermissionCode = 702
+    private val PBO_BACKUP_CREATE_REQUEST = 703
+    private val PBO_BACKUP_RESTORE_REQUEST = 704
     private var autoCaptureRequestLaunched = false
     private var overlayStartPending = true
     private var overlayRunning = false
@@ -231,6 +233,41 @@ class MainActivity : Activity() {
         cloudDayInput = EditText(this).apply { hint = "Tournament Day (1-3)"; inputType = 2; setText(scorePreferences.getInt("cloud_day", 1).toString()) }
         cloudMatchInput = EditText(this).apply { hint = "Match Number (1-10)"; inputType = 2; setText(scorePreferences.getInt("cloud_match", 1).toString()) }
         val saveCloud = Button(this).apply { text = "SAVE CLOUD SYNC SETTINGS"; setOnClickListener { scorePreferences.edit().putString("cloud_sync_key", cloudTokenInput.text.toString().trim()).putInt("cloud_day", cloudDayInput.text.toString().toIntOrNull() ?: 1).putInt("cloud_match", cloudMatchInput.text.toString().toIntOrNull() ?: 1).apply(); status.text = "Cloud sync settings saved on this phone." } }
+
+        val backupData = Button(this).apply {
+            text = "BACKUP ALL PBO DATA · SAVE FILE"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("SAVE PBO BACKUP")
+                    .setMessage("This backup includes teams, players, kills, points, match history and cloud sync settings. Keep it private because it may contain your cloud sync key.")
+                    .setPositiveButton("CONTINUE") { _, _ ->
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_TITLE, "PBO-Backup-${System.currentTimeMillis()}.json")
+                        }
+                        startActivityForResult(intent, PBO_BACKUP_CREATE_REQUEST)
+                    }
+                    .setNegativeButton("CANCEL", null).show()
+            }
+        }
+        val restoreData = Button(this).apply {
+            text = "RESTORE PBO BACKUP · IMPORT FILE"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("RESTORE PBO DATA")
+                    .setMessage("Choose a PBO backup JSON file. Existing saved data will be replaced. Make a fresh backup first.")
+                    .setPositiveButton("CHOOSE BACKUP") { _, _ ->
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/json"
+                        }
+                        startActivityForResult(intent, PBO_BACKUP_RESTORE_REQUEST)
+                    }
+                    .setNegativeButton("CANCEL", null).show()
+            }
+        }
+
         val resetPoints = Button(this).apply {
             text = "RESET TOURNAMENT POINTS"
             setOnClickListener { confirmResetMatchPoints() }
@@ -279,6 +316,9 @@ class MainActivity : Activity() {
         layout.addView(cloudDayInput)
         layout.addView(cloudMatchInput)
         layout.addView(saveCloud)
+        layout.addView(label("DATA SAFETY · BACKUP BEFORE APP REINSTALL", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(backupData)
+        layout.addView(restoreData)
         layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
         layout.addView(scoreBoard)
         val bottomStatsRow = LinearLayout(this).apply {
@@ -1418,6 +1458,83 @@ class MainActivity : Activity() {
     @Deprecated("Legacy callback retained for broad Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (resultCode != RESULT_OK || data?.data == null) {
+            if (requestCode == this.requestCode) {
+                autoCaptureRequestLaunched = false
+                status.text = "Status: Screen-sharing permission not granted. Tap START SCREEN CAPTURE to try again."
+            }
+            return
+        }
+        if (requestCode == PBO_BACKUP_CREATE_REQUEST) {
+            try {
+                val backup = JSONObject()
+                backup.put("format", "PBO_BACKUP")
+                backup.put("version", 1)
+                backup.put("created_at", System.currentTimeMillis())
+                val entries = JSONObject()
+                for ((key, value) in scorePreferences.all) {
+                    val item = JSONObject()
+                    when (value) {
+                        is String -> { item.put("type", "string"); item.put("value", value) }
+                        is Int -> { item.put("type", "int"); item.put("value", value) }
+                        is Long -> { item.put("type", "long"); item.put("value", value) }
+                        is Float -> { item.put("type", "float"); item.put("value", value.toDouble()) }
+                        is Boolean -> { item.put("type", "boolean"); item.put("value", value) }
+                        is Set<*> -> {
+                            item.put("type", "string_set")
+                            val values = JSONArray()
+                            value.filterIsInstance<String>().forEach { values.put(it) }
+                            item.put("value", values)
+                        }
+                        else -> continue
+                    }
+                    entries.put(key, item)
+                }
+                backup.put("preferences", entries)
+                contentResolver.openOutputStream(data.data!!)?.use { it.write(backup.toString(2).toByteArray(Charsets.UTF_8)) }
+                    ?: throw IllegalStateException("Could not open the selected backup file")
+                status.text = "PBO backup saved successfully. Keep the JSON file safe."
+                AlertDialog.Builder(this).setMessage("PBO backup saved. Do not uninstall the old app until you can see this file in your phone's Files app.").setPositiveButton("OK", null).show()
+            } catch (e: Exception) {
+                status.text = "Backup failed: " + (e.message ?: "Could not save file")
+            }
+            return
+        }
+        if (requestCode == PBO_BACKUP_RESTORE_REQUEST) {
+            try {
+                val jsonText = contentResolver.openInputStream(data.data!!)?.bufferedReader()?.use { it.readText() }
+                    ?: throw IllegalStateException("Could not read the selected backup file")
+                val backup = JSONObject(jsonText)
+                require(backup.optString("format") == "PBO_BACKUP") { "This is not a PBO backup file" }
+                val entries = backup.getJSONObject("preferences")
+                val editor = scorePreferences.edit().clear()
+                val keys = entries.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val item = entries.getJSONObject(key)
+                    when (item.getString("type")) {
+                        "string" -> editor.putString(key, item.getString("value"))
+                        "int" -> editor.putInt(key, item.getInt("value"))
+                        "long" -> editor.putLong(key, item.getLong("value"))
+                        "float" -> editor.putFloat(key, item.getDouble("value").toFloat())
+                        "boolean" -> editor.putBoolean(key, item.getBoolean("value"))
+                        "string_set" -> {
+                            val values = item.getJSONArray("value")
+                            val set = mutableSetOf<String>()
+                            for (i in 0 until values.length()) set.add(values.getString(i))
+                            editor.putStringSet(key, set)
+                        }
+                    }
+                }
+                check(editor.commit()) { "Could not write restored data" }
+                AlertDialog.Builder(this).setTitle("PBO DATA RESTORED").setMessage("Backup imported successfully. PBO will reload the restored teams, players, scores and match history now.").setPositiveButton("RELOAD") { _, _ -> recreate() }.setCancelable(false).show()
+            } catch (e: Exception) {
+                status.text = "Restore failed: " + (e.message ?: "Invalid backup file")
+                AlertDialog.Builder(this).setTitle("RESTORE FAILED").setMessage(status.text).setPositiveButton("OK", null).show()
+            }
+            return
+        }
         if (requestCode != this.requestCode) return
         if (resultCode == RESULT_OK && data != null) {
             val service = Intent(this, CaptureService::class.java).apply {
