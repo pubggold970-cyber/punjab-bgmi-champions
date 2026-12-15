@@ -1,4 +1,4 @@
-name: Build Punjab BGMI Android Scanner
+name: Build Punjab BGMI Android Scanner (No Manual Signing Key)
 on:
   workflow_dispatch:
   push:
@@ -25,44 +25,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Restore permanent Android signing key
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [ -z "${KEYSTORE_BASE64:-}" ]; then
-            echo "Missing ANDROID_KEYSTORE_BASE64 repository secret."
-            exit 1
-          fi
-          if [ -z "${KEYSTORE_PASSWORD:-}" ]; then
-            echo "Missing ANDROID_KEYSTORE_PASSWORD repository secret."
-            exit 1
-          fi
-          KEYSTORE_FILE="$RUNNER_TEMP/punjab-bgmi-upload.jks"
-          # GitHub secret values may contain pasted line breaks or spaces.
-          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --ignore-garbage --decode > "$KEYSTORE_FILE"
-          # Confirm the decoded file is a readable keystore before Gradle runs.
-          keytool -list -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" >/dev/null
-          echo "Signing keystore decoded and verified."
-      - name: Build signed release APK
-        env:
-          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/punjab-bgmi-upload.jks
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle -p android-ai-scanner :app:assembleRelease
-      - name: Upload signed APK
+      - name: Build APK without repository signing secrets
+        run: gradle -p android-ai-scanner :app:assembleDebug
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: punjab-bgmi-scanner-release
-          path: android-ai-scanner/app/build/outputs/apk/release/app-release.apk
-      - name: Publish installable APK update
+          name: pbo-scanner-v0.4.3-debug
+          path: android-ai-scanner/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish downloadable APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: scanner-v0.4.2
-          name: Punjab BGMI Scanner v0.4.2
-          files: android-ai-scanner/app/build/outputs/apk/release/app-release.apk
+          tag_name: scanner-v0.4.3
+          name: PBO Scanner v0.4.3 (new install)
+          files: android-ai-scanner/app/build/outputs/apk/debug/app-debug.apk
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
