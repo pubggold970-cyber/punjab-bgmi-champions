@@ -122,6 +122,9 @@ class LiveOverlayService : Service() {
                     addView(label("G ${shortStat(team.grenades)}   S ${shortStat(team.smokes)}   M ${shortStat(team.medkits)}", 8f, 0xFFDCE8FF.toInt()))
                     addView(label("A ${shortStat(team.alive)}  K ${shortStat(team.knocked)}  D ${shortStat(team.dead)}", 8f, 0xFFFFD447.toInt(), true))
                     addView(label("K ${team.kills}   P ${team.points}", 9f, Color.WHITE, true))
+                    if (team.players.isNotEmpty()) {
+                        addView(label(playerKillsLabel(team.players), 7f, 0xFFEAF1FF.toInt()))
+                    }
                     addView(label("WIN ${team.winRate}", 8f, 0xFFFFD447.toInt(), true))
                 }
                 cards.addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply {
@@ -161,6 +164,12 @@ class LiveOverlayService : Service() {
                 row.addView(label(team.points.toString(), 10f, fg, true), LinearLayout.LayoutParams(dp(32), -2))
                 row.addView(label(team.kills.toString(), 9f, fg, true), LinearLayout.LayoutParams(dp(28), -2))
                 right.addView(row)
+                if (team.players.isNotEmpty()) {
+                    right.addView(label(playerKillsLabel(team.players), 7.5f, 0xFFDCE8FF.toInt()).apply {
+                        setPadding(dp(23), dp(0), dp(2), dp(2))
+                        maxLines = 2
+                    })
+                }
             }
             host.addView(right, FrameLayout.LayoutParams(dp(220), -2, Gravity.TOP or Gravity.RIGHT).apply {
                 rightMargin = dp(7); topMargin = dp(235)
@@ -186,6 +195,9 @@ class LiveOverlayService : Service() {
             leftMargin = dp(7); bottomMargin = dp(7)
         })
     }
+
+    private fun playerKillsLabel(players: List<Pair<String, Int>>): String =
+        players.joinToString("  •  ") { (name, kills) -> "${name.take(9)}: ${kills}K" }
 
     private fun shortStat(value: Int): String = if (value < 0) "—" else value.toString()
 
