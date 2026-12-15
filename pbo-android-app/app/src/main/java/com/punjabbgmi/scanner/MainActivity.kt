@@ -88,7 +88,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        scorePreferences = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
+        scorePreferences = getSharedPreferences("pbo_scores", MODE_PRIVATE)
         activeTeamCount = scorePreferences.getInt("active_team_count", 0).coerceIn(0, 16)
         currentMatch = scorePreferences.getInt("current_match", 1).coerceAtLeast(1)
         matchEnded = scorePreferences.getBoolean("match_ended", false)
@@ -116,7 +116,7 @@ class MainActivity : Activity() {
             setPadding(24, 32, 24, 24)
             setBackgroundColor(0xFF071321.toInt())
         }
-        val title = label("PUNJAB BGMI CHAMPIONS\nAUTO KILL SCANNER", 21f, 0xFFF3C45B.toInt())
+        val title = label("PBO\nBGMI AUTO SCANNER", 21f, 0xFFF3C45B.toInt())
         updateInfo = panel("Checking for app updates…")
         val checkUpdate = Button(this).apply { text = "CHECK FOR APP UPDATES"; setOnClickListener { checkForAppUpdate(true) } }
         downloadUpdateButton = Button(this).apply { text = "DOWNLOAD NEW UPDATE"; isEnabled = false; setOnClickListener { downloadLatestUpdate() } }
@@ -313,24 +313,32 @@ class MainActivity : Activity() {
     }
 
     private fun checkForAppUpdate(showUpToDate: Boolean) {
-        updateInfo.text = "Checking for the latest official scanner update…"
+        updateInfo.text = "Checking for the latest official PBO update…"
         thread {
             var message = "Could not check for updates. Please try again."
             var apkUrl: String? = null
             var updateAvailable = false
             try {
-                val connection = URL("https://api.github.com/repos/pubggold970-cyber/punjab-bgmi-champions/releases/latest").openConnection() as HttpURLConnection
+                val connection = URL("https://api.github.com/repos/pubggold970-cyber/punjab-bgmi-champions/releases?per_page=30").openConnection() as HttpURLConnection
                 connection.connectTimeout = 12000
                 connection.readTimeout = 12000
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
-                connection.setRequestProperty("User-Agent", "Punjab-BGMI-Scanner")
+                connection.setRequestProperty("User-Agent", "PBO-Android-App")
                 val body = connection.inputStream.bufferedReader().use { it.readText() }
                 connection.disconnect()
-                val release = JSONObject(body)
-                val tag = release.optString("tag_name", "")
-                val remoteVersion = tag.substringAfter("scanner-v", tag.removePrefix("v"))
+                val releases = JSONArray(body)
+                var release: JSONObject? = null
+                for (i in 0 until releases.length()) {
+                    val candidateRelease = releases.optJSONObject(i) ?: continue
+                    if (candidateRelease.optString("tag_name").startsWith("pbo-v")) {
+                        release = candidateRelease
+                        break
+                    }
+                }
+                val tag = release?.optString("tag_name", "").orEmpty()
+                val remoteVersion = tag.removePrefix("pbo-v")
                 val currentVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
-                val assets = release.optJSONArray("assets") ?: JSONArray()
+                val assets = release?.optJSONArray("assets") ?: JSONArray()
                 for (i in 0 until assets.length()) {
                     val asset = assets.optJSONObject(i) ?: continue
                     if (asset.optString("name").endsWith(".apk", ignoreCase = true)) {
@@ -339,7 +347,7 @@ class MainActivity : Activity() {
                     }
                 }
                 updateAvailable = apkUrl != null && compareVersionNumbers(remoteVersion, currentVersion) > 0
-                message = if (updateAvailable) "New update available · Version $remoteVersion" else "You’re up to date · Version $currentVersion"
+                message = if (updateAvailable) "New PBO update available · Version $remoteVersion" else "PBO is up to date · Version $currentVersion"
             } catch (_: Exception) { message = "Update check unavailable. Check your internet and try again." }
             runOnUiThread {
                 updateInfo.text = message
@@ -364,7 +372,7 @@ class MainActivity : Activity() {
     private fun downloadLatestUpdate() {
         val url = latestApkUrl ?: return
         try {
-            val request = DownloadManager.Request(Uri.parse(url)).setTitle("Punjab BGMI Scanner Update").setDescription("Downloading the latest official scanner APK").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setAllowedOverMetered(true).setAllowedOverRoaming(false).setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "PunjabBGMI-Scanner-update.apk")
+            val request = DownloadManager.Request(Uri.parse(url)).setTitle("PBO App Update").setDescription("Downloading the latest official PBO APK").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setAllowedOverMetered(true).setAllowedOverRoaming(false).setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "PunjabBGMI-Scanner-update.apk")
             val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
             updateDownloadId = manager.enqueue(request)
             scorePreferences.edit().putLong("app_update_download_id", updateDownloadId).apply()
@@ -406,7 +414,7 @@ class MainActivity : Activity() {
 
     private fun receiveCloudSyncIntent(source: Intent?) {
         val data = source?.data ?: return
-        if (data.scheme != "pbccscanner" || data.host != "sync") return
+        if (data.scheme != "pboscanner" || data.host != "sync") return
         val token = data.getQueryParameter("token")?.trim().orEmpty()
         if (token.isBlank()) return
         val day = data.getQueryParameter("day")?.toIntOrNull()?.coerceIn(1, 3) ?: 1
