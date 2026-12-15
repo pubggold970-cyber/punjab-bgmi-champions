@@ -67,7 +67,8 @@ class LiveOverlayService : Service() {
         val grenades: Int,
         val smokes: Int,
         val medkits: Int,
-        val winRate: String
+        val lwr: String
+        val molotovs: Int
     )
 
     private fun render() {
@@ -88,11 +89,18 @@ class LiveOverlayService : Service() {
             }
             val matches = prefs.getInt("team_matches_$team", 0)
             val wins = prefs.getInt("team_wins_$team", 0)
-            val savedRate = prefs.getFloat("team_win_rate_$team", -1f)
-            val rate = when {
-                savedRate >= 0f -> "%.1f%%".format(savedRate)
-                matches > 0 -> "%.1f%%".format(wins * 100f / matches)
-                else -> "—"
+            val playerStatuses = (0 until playerCount).map { slot ->
+                prefs.getString("player_status_${team * 4 + slot}", "ALIVE") ?: "ALIVE"
+            }
+            val lwr = if (playerStatuses.isEmpty()) "—" else {
+                val score = playerStatuses.sumOf { state ->
+                    when (state.uppercase()) {
+                        "KNOCKED", "KNOCK" -> 50
+                        "DEAD", "ELIMINATED" -> 0
+                        else -> 100
+                    }
+                }.toFloat() / playerStatuses.size
+                "%.1f%%".format(score)
             }
             TeamRow(
                 team, name, points, players.sumOf { it.second }, players,
@@ -102,7 +110,8 @@ class LiveOverlayService : Service() {
                 prefs.getInt("team_grenade_$team", -1),
                 prefs.getInt("team_smoke_$team", -1),
                 prefs.getInt("team_medkit_$team", -1),
-                rate
+                lwr,
+                prefs.getInt("team_molotov_$team", -1)
             )
         }
         val ranked = teams.sortedWith(compareByDescending<TeamRow> { it.points }.thenBy { it.index })
@@ -143,10 +152,10 @@ class LiveOverlayService : Service() {
                 val card = panel(if (rank == 0) 0xEE102B62.toInt() else 0xE6071740.toInt()).apply {
                     setPadding(dp(4), dp(4), dp(4), dp(4))
                     addView(label("#${rank + 1}  ${team.name.take(10)}", 10f, Color.WHITE, true))
-                    addView(label("G ${shortStat(team.grenades)}   S ${shortStat(team.smokes)}   M ${shortStat(team.medkits)}", 8f, 0xFFDCE8FF.toInt()))
+                    addView(label("Nade ${shortStat(team.grenades)}  Smoke ${shortStat(team.smokes)}  Molly ${shortStat(team.molotovs)}", 8f, 0xFFDCE8FF.toInt()))
                     addView(label("A ${shortStat(team.alive)}  K ${shortStat(team.knocked)}  D ${shortStat(team.dead)}", 8f, 0xFFFFD447.toInt(), true))
                     addView(label("K ${team.kills}   P ${team.points}", 9f, Color.WHITE, true))
-                    addView(label("WIN ${team.winRate}", 8f, 0xFFFFD447.toInt(), true))
+                    addView(label("LWR ${team.lwr}", 8f, 0xFFFFD447.toInt(), true))
                     addView(playerStatusLines(team.players))
                 }
                 cards.addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply {
