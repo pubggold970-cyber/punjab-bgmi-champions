@@ -41,7 +41,7 @@ jobs:
           fi
           KEYSTORE_FILE="$RUNNER_TEMP/punjab-bgmi-upload.jks"
           # GitHub secret values may contain pasted line breaks or spaces.
-          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --ignore-garbage --decode > "$KEYSTORE_FILE"
           # Confirm the decoded file is a readable keystore before Gradle runs.
           keytool -list -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" >/dev/null
           echo "Signing keystore decoded and verified."
