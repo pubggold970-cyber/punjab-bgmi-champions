@@ -8,11 +8,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.punjabbgmi.scanner"
+        applicationId = "com.punjabbgmi.pbo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.4.3"
+        versionCode = 7
+        versionName = "0.4.4"
     }
 
     signingConfigs {
@@ -43,4 +43,3 @@ android {
 dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
 }
-
