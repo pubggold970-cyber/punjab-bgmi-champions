@@ -162,6 +162,22 @@ class MainActivity : Activity() {
             text = "OPEN BGMI + SHOW TEAM LEADERBOARD"
             setOnClickListener { launchBgmiFromApp() }
         }
+        val liveStudioTitle = label("PBO LIVE STUDIO · FACE CAMERA + COMMENTARY", 15f, 0xFFF3C45B.toInt())
+        val openPrismLive = Button(this).apply {
+            text = "OPEN PRISM LIVE · FACE CAM + MIC"
+            setOnClickListener { openPrismLiveStudio() }
+        }
+        val liveStudioHelp = Button(this).apply {
+            text = "LIVE STREAM SETUP GUIDE"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("PBO LIVE STUDIO")
+                    .setMessage("PRISM Live Studio can broadcast your phone screen with front camera facecam and microphone commentary. Sign in to your YouTube channel inside PRISM and select Screen mode. IMPORTANT: Android may allow only one active screen-capture session. Starting PRISM screen broadcast can stop PBO OCR capture on this phone. Test in a private/unlisted stream before a tournament. Keep your YouTube stream key private; never send it to anyone.")
+                    .setPositiveButton("OPEN PRISM") { _, _ -> openPrismLiveStudio() }
+                    .setNegativeButton("CLOSE", null)
+                    .show()
+            }
+        }
         recognized = panel("Waiting for screen text…")
         candidate = panel("Automatic mode: add player names for every team. Confirm button is not used.")
         teamAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, teamNames.take(activeTeamCount).toMutableList())
@@ -253,6 +269,9 @@ class MainActivity : Activity() {
         layout.addView(showOverlay)
         layout.addView(hideOverlay)
         layout.addView(openBgmi)
+        layout.addView(liveStudioTitle)
+        layout.addView(openPrismLive)
+        layout.addView(liveStudioHelp)
         layout.addView(label("LATEST SCREEN TEXT · ON-DEVICE OCR", 14f, 0xFFF3C45B.toInt()))
         layout.addView(recognized)
         layout.addView(label("AUTOMATIC KILL DETECTION LOG", 14f, 0xFFF3C45B.toInt()))
@@ -452,6 +471,22 @@ class MainActivity : Activity() {
         if (!autoCaptureRequestLaunched && Build.VERSION.SDK_INT >= 23 && Settings.canDrawOverlays(this)) {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             requestScreenCapture(manager)
+        }
+    }
+
+    private fun openPrismLiveStudio() {
+        val prismPackage = "com.prism.live"
+        val launch = packageManager.getLaunchIntentForPackage(prismPackage)
+        try {
+            if (launch != null) {
+                startActivity(launch)
+                status.text = "PRISM Live opened. Choose Screen mode, enable front camera and microphone, then connect YouTube."
+            } else {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.prism.live")))
+                status.text = "Install PRISM Live Studio, then return to PBO."
+            }
+        } catch (error: Exception) {
+            status.text = "Could not open PRISM Live. Install it from Play Store and try again."
         }
     }
 
