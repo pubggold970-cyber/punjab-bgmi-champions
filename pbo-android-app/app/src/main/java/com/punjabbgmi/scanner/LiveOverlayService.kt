@@ -72,7 +72,7 @@ class LiveOverlayService : Service() {
 
     private fun render() {
         val host = root ?: return
-        val prefs = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
+        val prefs = getSharedPreferences("pbo_scores", MODE_PRIVATE)
         val count = prefs.getInt("active_team_count", 0).coerceIn(0, 16)
         val currentMatch = prefs.getInt("current_match", 1).coerceAtLeast(1)
         val eliminated = prefs.getString("elimination_order_$currentMatch", "")
