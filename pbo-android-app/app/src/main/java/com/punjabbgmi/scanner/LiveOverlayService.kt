@@ -60,7 +60,7 @@ class LiveOverlayService : Service() {
         val name: String,
         val points: Int,
         val kills: Int,
-        val players: List<Pair<String, Int>>,
+        val players: List<Triple<String, Int, String>>,
         val alive: Int,
         val knocked: Int,
         val dead: Int,
@@ -84,7 +84,7 @@ class LiveOverlayService : Service() {
             val players = (0 until playerCount).mapNotNull { slot ->
                 val index = team * 4 + slot
                 val player = prefs.getString("player_name_$index", "") ?: ""
-                if (player.isBlank()) null else player to prefs.getInt("player_match_kills_$index", 0)
+                if (player.isBlank()) null else Triple(player, prefs.getInt("player_match_kills_$index", 0), prefs.getString("player_status_$index", "ALIVE") ?: "ALIVE")
             }
             val matches = prefs.getInt("team_matches_$team", 0)
             val wins = prefs.getInt("team_wins_$team", 0)
@@ -112,7 +112,7 @@ class LiveOverlayService : Service() {
         val lastEliminatedAt = prefs.getLong("last_eliminated_at", 0L)
         val lastEliminatedName = prefs.getString("last_eliminated_name", "").orEmpty()
         val lastEliminatedRank = prefs.getInt("last_eliminated_rank", 0)
-        if (lastEliminatedAt > 0L && System.currentTimeMillis() - lastEliminatedAt in 0L..6500L &&
+        if (lastEliminatedAt > 0L && System.currentTimeMillis() - lastEliminatedAt in 0L..3000L &&
             lastEliminatedName.isNotBlank() && lastEliminatedRank > 0) {
             val banner = panel(0xF0D50000.toInt()).apply {
                 gravity = Gravity.CENTER
@@ -147,6 +147,7 @@ class LiveOverlayService : Service() {
                     addView(label("A ${shortStat(team.alive)}  K ${shortStat(team.knocked)}  D ${shortStat(team.dead)}", 8f, 0xFFFFD447.toInt(), true))
                     addView(label("K ${team.kills}   P ${team.points}", 9f, Color.WHITE, true))
                     addView(label("WIN ${team.winRate}", 8f, 0xFFFFD447.toInt(), true))
+                    addView(playerStatusLines(team.players))
                 }
                 cards.addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply {
                     marginEnd = dp(3)
@@ -180,13 +181,16 @@ class LiveOverlayService : Service() {
                     alpha = if (isOut) 0.48f else 1f
                 }
                 val fg = if (rank == 0 && !isOut) Color.BLACK else Color.WHITE
-                val actualPlacement = prefs.getInt("eliminated_rank_${currentMatch}_${team.index}", 0)
-                val displayedRank = if (isOut && actualPlacement > 0) actualPlacement.toString() else "L${rank + 1}"
-                row.addView(label(displayedRank, 10f, fg, true), LinearLayout.LayoutParams(dp(20), -2))
+                row.addView(label((rank + 1).toString(), 10f, fg, true), LinearLayout.LayoutParams(dp(20), -2))
                 row.addView(label(team.name.take(12) + if (isOut) " OUT" else "", 9f, fg, true), LinearLayout.LayoutParams(0, -2, 1f))
                 row.addView(label(team.points.toString(), 10f, fg, true), LinearLayout.LayoutParams(dp(32), -2))
                 row.addView(label(team.kills.toString(), 9f, fg, true), LinearLayout.LayoutParams(dp(28), -2))
-                right.addView(row)
+                val teamBlock = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(row)
+                    addView(playerStatusLines(team.players))
+                }
+                right.addView(teamBlock)
             }
             host.addView(right, FrameLayout.LayoutParams(dp(220), -2, Gravity.TOP or Gravity.RIGHT).apply {
                 rightMargin = dp(7); topMargin = dp(235)
@@ -206,6 +210,25 @@ class LiveOverlayService : Service() {
     }
 
     private fun shortStat(value: Int): String = if (value < 0) "—" else value.toString()
+
+    // One thin status line per registered player: green alive, red knocked, grey dead.
+    private fun playerStatusLines(players: List<Triple<String, Int, String>>): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(22), 0, dp(5), dp(2))
+            players.forEach { player ->
+                val color = when (player.third.uppercase()) {
+                    "KNOCKED", "KNOCK" -> 0xFFDC2626.toInt()
+                    "DEAD", "ELIMINATED" -> 0xFF9CA3AF.toInt()
+                    else -> 0xFF16A34A.toInt()
+                }
+                addView(android.view.View(this@LiveOverlayService).apply {
+                    setBackgroundColor(color)
+                }, LinearLayout.LayoutParams(0, dp(3), 1f).apply {
+                    marginEnd = dp(3)
+                })
+            }
+        }
 
     private fun panel(color: Int) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
