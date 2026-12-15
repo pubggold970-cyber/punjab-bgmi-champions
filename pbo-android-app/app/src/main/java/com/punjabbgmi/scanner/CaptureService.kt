@@ -1,0 +1,202 @@
+package com.punjabbgmi.scanner
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.graphics.Bitmap
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.DisplayMetrics
+import android.util.Log
+import android.view.WindowManager
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.atomic.AtomicBoolean
+
+class CaptureService : Service() {
+    private var projection: MediaProjection? = null
+    private var reader: ImageReader? = null
+    private var display: VirtualDisplay? = null
+    private var frameCount = 0L
+    private var lastOcrAt = 0L
+    private var lastRecognizedText = ""
+    private val ocrBusy = AtomicBoolean(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val recognizer =
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        createChannel()
+        startForeground(NOTIFICATION_ID, notification("BGMI screen capture is starting"))
+        val code = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
+        val data = if (Build.VERSION.SDK_INT >= 33) {
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA)
+        }
+        if (data == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        projection = manager.getMediaProjection(code, data)
+        projection?.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                stopSelf()
+            }
+        }, mainHandler)
+
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+
+        reader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 3)
+        reader?.setOnImageAvailableListener({ source ->
+            val frame = source.acquireLatestImage() ?: return@setOnImageAvailableListener
+            frameCount += 1
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastOcrAt >= OCR_INTERVAL_MS && ocrBusy.compareAndSet(false, true)) {
+                lastOcrAt = now
+                runOcr(frame)
+            } else {
+                frame.close()
+            }
+            if (frameCount == 1L) {
+                updateNotification("Screen connected · preparing on-device text scan")
+            }
+        }, mainHandler)
+
+        display = projection?.createVirtualDisplay(
+            "PunjabBGMI-Capture", width, height, metrics.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, mainHandler
+        )
+        updateNotification("Screen capture active · on-device OCR ready")
+        if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) startService(Intent(this, LiveOverlayService::class.java))
+        return START_NOT_STICKY
+    }
+
+    private fun runOcr(frame: Image) {
+        val bitmap: Bitmap = try {
+            val plane = frame.planes.firstOrNull()
+                ?: throw IllegalStateException("Screen frame has no pixel plane")
+            val pixelStride = plane.pixelStride
+            val rowPaddingPixels = (plane.rowStride - pixelStride * frame.width) / pixelStride
+            val paddedWidth = frame.width + rowPaddingPixels
+            val padded = Bitmap.createBitmap(paddedWidth, frame.height, Bitmap.Config.ARGB_8888)
+            plane.buffer.rewind()
+            padded.copyPixelsFromBuffer(plane.buffer)
+            if (paddedWidth == frame.width) padded else {
+                val cropped = Bitmap.createBitmap(padded, 0, 0, frame.width, frame.height)
+                padded.recycle()
+                cropped
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not convert captured frame to bitmap", error)
+            frame.close()
+            ocrBusy.set(false)
+            return
+        }
+        frame.close()
+
+        val image = InputImage.fromBitmap(bitmap, 0)
+        recognizer.process(image)
+            .addOnSuccessListener { result ->
+                val text = result.textBlocks
+                    .flatMap { block -> block.lines.map { it.text.trim() } }
+                    .filter { it.isNotBlank() }
+                    .joinToString(" | ")
+                    .take(MAX_OCR_CHARS)
+                if (text.isNotBlank()) {
+                    // Send every OCR sample, including unchanged text. The activity
+                    // needs repeated samples to reject one-frame OCR noise safely.
+                    if (text != lastRecognizedText) {
+                        lastRecognizedText = text
+                        Log.d(TAG, "OCR_TEXT: $text")
+                        updateNotification("OCR reading screen · text detected")
+                    }
+                    sendBroadcast(Intent(ACTION_OCR_TEXT).apply {
+                        setPackage(packageName)
+                        putExtra(EXTRA_OCR_TEXT, text)
+                    })
+                }
+            }
+            .addOnFailureListener { error ->
+                Log.e(TAG, "On-device OCR failed", error)
+                updateNotification("Screen capture active · OCR scan error")
+            }
+            .addOnCompleteListener {
+                bitmap.recycle()
+                ocrBusy.set(false)
+            }
+    }
+
+    private fun createChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "BGMI Screen Capture", NotificationManager.IMPORTANCE_LOW)
+        )
+    }
+
+    private fun updateNotification(message: String) {
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID, notification(message))
+    }
+
+    private fun notification(message: String): Notification =
+        if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle("Punjab BGMI Scanner")
+                .setContentText(message)
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .setOngoing(true)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+                .setContentTitle("Punjab BGMI Scanner")
+                .setContentText(message)
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .build()
+        }
+
+    override fun onDestroy() {
+        stopService(Intent(this, LiveOverlayService::class.java))
+        reader?.setOnImageAvailableListener(null, null)
+        display?.release()
+        reader?.close()
+        projection?.stop()
+        recognizer.close()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val EXTRA_RESULT_CODE = "capture_result_code"
+        const val EXTRA_RESULT_DATA = "capture_result_data"
+        const val ACTION_OCR_TEXT = "com.punjabbgmi.scanner.OCR_TEXT"
+        const val EXTRA_OCR_TEXT = "ocr_text"
+        private const val CHANNEL_ID = "bgmi_capture"
+        private const val NOTIFICATION_ID = 31
+        private const val OCR_INTERVAL_MS = 900L
+        private const val MAX_OCR_CHARS = 1200
+        private const val TAG = "PunjabBGMI-OCR"
+    }
+}
