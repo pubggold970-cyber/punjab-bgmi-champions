@@ -751,6 +751,7 @@ class MainActivity : Activity() {
                 "team_grenade_$team" to Regex("(?:GRENADE|GRENADES|FRAG)\\s*[:X-]?\\s*(\\d{1,2})"),
                 "team_smoke_$team" to Regex("(?:SMOKE|SMOKES)\\s*[:X-]?\\s*(\\d{1,2})"),
                 "team_medkit_$team" to Regex("(?:MEDKIT|MED KITS|FIRST AID)\\s*[:X-]?\\s*(\\d{1,2})"),
+                "team_molotov_$team" to Regex("(?:MOLOTOVS?|MOLLY)\\s*[:X-]?\\s*(\\d{1,2})"),
                 "team_alive_$team" to Regex("ALIVE\\s*[:=]?\\s*(\\d)"),
                 "team_knock_$team" to Regex("(?:KNOCKED|KNOCK)\\s*[:=]?\\s*(\\d)"),
                 "team_dead_$team" to Regex("(?:DEAD|ELIMINATED)\\s*[:=]?\\s*(\\d)")
