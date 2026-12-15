@@ -109,15 +109,6 @@ class LiveOverlayService : Service() {
         val survivors = ranked.filterNot { it.index in eliminated }
 
         host.removeAllViews()
-        val logo = panel(0xCC071A42.toInt()).apply {
-            gravity = Gravity.CENTER
-            addView(label("♛", 12f, 0xFFFFD447.toInt(), true))
-            addView(label("PBC", 19f, Color.WHITE, true))
-        }
-        host.addView(logo, FrameLayout.LayoutParams(dp(76), dp(56), Gravity.TOP or Gravity.LEFT).apply {
-            leftMargin = dp(7); topMargin = dp(5)
-        })
-
         if (survivors.size <= 4 && survivors.isNotEmpty()) {
             // Final teams strip: compact cards, no central FINAL 4 banner.
             val cards = LinearLayout(this).apply {
@@ -181,6 +172,14 @@ class LiveOverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(4), dp(8), dp(4))
             setBackgroundColor(0xDD071A42.toInt())
+            val pbcMark = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(5), dp(1), dp(7), dp(1))
+                addView(label("♛", 10f, 0xFFFFD447.toInt(), true))
+                addView(label("PBC", 12f, Color.WHITE, true))
+            }
+            addView(pbcMark)
             addView(label("UPI-7814244038", 11f, 0xFFFFD447.toInt(), true))
         }
         host.addView(upi, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.LEFT).apply {
