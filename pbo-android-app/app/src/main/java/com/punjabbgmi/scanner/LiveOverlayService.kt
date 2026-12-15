@@ -94,12 +94,11 @@ class LiveOverlayService : Service() {
             }
             val lwr = if (playerStatuses.isEmpty()) "—" else {
                 val score = playerStatuses.fold(0) { total, state ->
-                    total + when (state.uppercase())
-                    when (state.uppercase()) {
+                    total + (when (state.uppercase()) {
                         "KNOCKED", "KNOCK" -> 50
                         "DEAD", "ELIMINATED" -> 0
                         else -> 100
-                    }
+                    })
                 }.toFloat() / playerStatuses.size
                 "%.1f%%".format(score)
             }
