@@ -1459,12 +1459,8 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (resultCode != RESULT_OK || data?.data == null) {
-            if (requestCode == this.requestCode) {
-                autoCaptureRequestLaunched = false
-                status.text = "Status: Screen-sharing permission not granted. Tap START SCREEN CAPTURE to try again."
-            }
-            return
+        if (requestCode == PBO_BACKUP_CREATE_REQUEST || requestCode == PBO_BACKUP_RESTORE_REQUEST) {
+            if (resultCode != RESULT_OK || data?.data == null) return
         }
         if (requestCode == PBO_BACKUP_CREATE_REQUEST) {
             try {
