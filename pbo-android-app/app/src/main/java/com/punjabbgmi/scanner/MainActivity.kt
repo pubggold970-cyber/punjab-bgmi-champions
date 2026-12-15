@@ -347,7 +347,7 @@ class MainActivity : Activity() {
                     }
                 }
                 updateAvailable = apkUrl != null && compareVersionNumbers(remoteVersion, currentVersion) > 0
-                message = if (updateAvailable) "New PBO update available · Version $remoteVersion" else "PBO is up to date · Version $currentVersion"
+                message = when { release == null -> "PBO v$currentVersion · no PBO release published yet"; updateAvailable -> "New PBO update available · Version $remoteVersion"; else -> "PBO is up to date · Version $currentVersion" }
             } catch (_: Exception) { message = "Update check unavailable. Check your internet and try again." }
             runOnUiThread {
                 updateInfo.text = message
