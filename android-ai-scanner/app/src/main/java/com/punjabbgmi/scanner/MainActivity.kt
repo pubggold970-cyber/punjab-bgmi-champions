@@ -1460,8 +1460,9 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
 
         if (requestCode == PBO_BACKUP_CREATE_REQUEST || requestCode == PBO_BACKUP_RESTORE_REQUEST) {
-            if (resultCode != RESULT_OK || data?.data == null) return
+            if (resultCode != RESULT_OK) return
         }
+        val selectedBackupUri = data?.data ?: if (requestCode == PBO_BACKUP_CREATE_REQUEST || requestCode == PBO_BACKUP_RESTORE_REQUEST) return else null
         if (requestCode == PBO_BACKUP_CREATE_REQUEST) {
             try {
                 val backup = JSONObject()
@@ -1490,7 +1491,7 @@ class MainActivity : Activity() {
                     entries.put(key, item)
                 }
                 backup.put("preferences", entries)
-                contentResolver.openOutputStream(data?.data ?: throw IllegalStateException("No backup file was selected"))?.use { it.write(backup.toString(2).toByteArray(Charsets.UTF_8)) }
+                contentResolver.openOutputStream(selectedBackupUri ?: throw IllegalStateException("No backup file was selected"))?.use { it.write(backup.toString(2).toByteArray(Charsets.UTF_8)) }
                     ?: throw IllegalStateException("Could not open the selected backup file")
                 status.text = "PBO backup saved successfully. Keep the JSON file safe."
                 AlertDialog.Builder(this).setMessage("PBO backup saved. Do not uninstall the old app until you can see this file in your phone's Files app.").setPositiveButton("OK", null).show()
@@ -1501,7 +1502,7 @@ class MainActivity : Activity() {
         }
         if (requestCode == PBO_BACKUP_RESTORE_REQUEST) {
             try {
-                val jsonText = contentResolver.openInputStream(data?.data ?: throw IllegalStateException("No backup file was selected"))?.bufferedReader()?.use { it.readText() }
+                val jsonText = contentResolver.openInputStream(selectedBackupUri ?: throw IllegalStateException("No backup file was selected"))?.bufferedReader()?.use { it.readText() }
                     ?: throw IllegalStateException("Could not read the selected backup file")
                 val backup = JSONObject(jsonText)
                 require(backup.optString("format") == "PBO_BACKUP") { "This is not a PBO backup file" }
