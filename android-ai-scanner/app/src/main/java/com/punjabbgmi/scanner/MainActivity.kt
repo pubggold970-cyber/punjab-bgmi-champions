@@ -152,6 +152,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 overlayStartPending = false
                 stopService(Intent(this@MainActivity, LiveOverlayService::class.java))
+                stopService(Intent(this@MainActivity, FaceCameraOverlayService::class.java))
                 overlayRunning = false
                 status.text = "Status: Floating leaderboard hidden."
             }
