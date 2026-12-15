@@ -67,7 +67,7 @@ class LiveOverlayService : Service() {
         val grenades: Int,
         val smokes: Int,
         val medkits: Int,
-        val lwr: String
+        val lwr: String,
         val molotovs: Int
     )
 
@@ -93,7 +93,8 @@ class LiveOverlayService : Service() {
                 prefs.getString("player_status_${team * 4 + slot}", "ALIVE") ?: "ALIVE"
             }
             val lwr = if (playerStatuses.isEmpty()) "—" else {
-                val score = playerStatuses.sumOf { state ->
+                val score = playerStatuses.fold(0) { total, state ->
+                    total + when (state.uppercase())
                     when (state.uppercase()) {
                         "KNOCKED", "KNOCK" -> 50
                         "DEAD", "ELIMINATED" -> 0
