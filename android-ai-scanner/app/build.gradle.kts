@@ -42,4 +42,5 @@ android {
 
 dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.github.pedroSG94.RootEncoder:library:2.8.1")
 }
