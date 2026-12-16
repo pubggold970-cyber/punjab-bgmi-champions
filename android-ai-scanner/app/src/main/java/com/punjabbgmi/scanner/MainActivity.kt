@@ -164,6 +164,13 @@ class MainActivity : Activity() {
                 status.text = "Status: Floating leaderboard hidden."
             }
         }
+        val stopFaceCamera = Button(this).apply {
+            text = "STOP FACE CAMERA ONLY"
+            setOnClickListener {
+                stopService(Intent(this@MainActivity, FaceCameraOverlayService::class.java).setAction(FaceCameraOverlayService.ACTION_STOP))
+                status.text = "Status: Face camera stopped."
+            }
+        }
         youtubeServerInput = EditText(this).apply { hint = "YouTube RTMP Server"; setSingleLine(true); setText(scorePreferences.getString("youtube_rtmp_server", "rtmps://a.rtmps.youtube.com:443/live2")) }
         youtubeKeyInput = EditText(this).apply { hint = "YouTube Stream Key"; inputType = 129; setSingleLine(true); setText(scorePreferences.getString("youtube_stream_key", "")) }
         val startYouTubeLive = Button(this).apply {
@@ -311,6 +318,7 @@ class MainActivity : Activity() {
         layout.addView(stop)
         layout.addView(showOverlay)
         layout.addView(hideOverlay)
+        layout.addView(stopFaceCamera)
         layout.addView(label("DIRECT YOUTUBE LIVE · RTMPS", 14f, 0xFFF3C45B.toInt()))
         layout.addView(label("NOTE: Live streaming uses a fresh Android screen-capture session. Automatic OCR scanning pauses during the stream and is requested again after End Live.", 12f))
         layout.addView(youtubeServerInput)
