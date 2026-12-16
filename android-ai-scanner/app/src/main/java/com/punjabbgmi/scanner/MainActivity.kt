@@ -46,6 +46,11 @@ class MainActivity : Activity() {
     private lateinit var teamAdapter: ArrayAdapter<String>
     private val requestCode = 701
     private val faceCameraPermissionCode = 702
+    private val youtubeLiveRequestCode = 705
+    private val microphonePermissionCode = 706
+    private var pendingLiveUrl = ""
+    private lateinit var youtubeServerInput: EditText
+    private lateinit var youtubeKeyInput: EditText
     private val PBO_BACKUP_CREATE_REQUEST = 703
     private val PBO_BACKUP_RESTORE_REQUEST = 704
     private var autoCaptureRequestLaunched = false
@@ -157,6 +162,24 @@ class MainActivity : Activity() {
                 stopService(Intent(this@MainActivity, FaceCameraOverlayService::class.java))
                 overlayRunning = false
                 status.text = "Status: Floating leaderboard hidden."
+            }
+        }
+        youtubeServerInput = EditText(this).apply { hint = "YouTube RTMP Server"; setSingleLine(true); setText(scorePreferences.getString("youtube_rtmp_server", "rtmp://a.rtmp.youtube.com/live2")) }
+        youtubeKeyInput = EditText(this).apply { hint = "YouTube Stream Key"; inputType = 129; setSingleLine(true); setText(scorePreferences.getString("youtube_stream_key", "")) }
+        val startYouTubeLive = Button(this).apply {
+            text = "START YOUTUBE LIVE · GAME + FACE + MIC"
+            setOnClickListener { startYouTubeLive() }
+        }
+        val stopYouTubeLive = Button(this).apply {
+            text = "END YOUTUBE LIVE"
+            setOnClickListener {
+                stopService(Intent(this@MainActivity, YouTubeLiveService::class.java).setAction(YouTubeLiveService.ACTION_STOP))
+                status.text = "YouTube Live stopped. Restarting BGMI OCR permission…"
+                window.decorView.postDelayed({
+                    autoCaptureRequestLaunched = false
+                    val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                    requestScreenCapture(manager)
+                }, 1200L)
             }
         }
         val openBgmi = Button(this).apply {
@@ -288,6 +311,11 @@ class MainActivity : Activity() {
         layout.addView(stop)
         layout.addView(showOverlay)
         layout.addView(hideOverlay)
+        layout.addView(label("DIRECT YOUTUBE LIVE · RTMP", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(youtubeServerInput)
+        layout.addView(youtubeKeyInput)
+        layout.addView(startYouTubeLive)
+        layout.addView(stopYouTubeLive)
         layout.addView(openBgmi)
         layout.addView(label("LATEST SCREEN TEXT · ON-DEVICE OCR", 14f, 0xFFF3C45B.toInt()))
         layout.addView(recognized)
@@ -351,6 +379,52 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
         } else {
             requestScreenCapture(manager)
+        }
+    }
+
+
+    private fun startYouTubeLive() {
+        val server = youtubeServerInput.text.toString().trim().trimEnd('/')
+        val key = youtubeKeyInput.text.toString().trim()
+        if (!server.startsWith("rtmp://") && !server.startsWith("rtmps://")) {
+            status.text = "Enter a valid YouTube RTMP server URL."
+            return
+        }
+        if (key.isBlank()) {
+            status.text = "Paste your YouTube stream key. Keep it private."
+            return
+        }
+        pendingLiveUrl = "$server/$key"
+        scorePreferences.edit()
+            .putString("youtube_rtmp_server", server)
+            .putString("youtube_stream_key", key)
+            .apply()
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), microphonePermissionCode)
+            return
+        }
+        launchYouTubeScreenCapture()
+    }
+
+    private fun launchYouTubeScreenCapture() {
+        // Android 14+ permits only one MediaProjection session per consent token.
+        // Stop OCR capture before requesting the dedicated live projection.
+        stopService(Intent(this, CaptureService::class.java))
+        autoCaptureRequestLaunched = true
+        status.text = "Approve Android screen sharing to start the YouTube stream."
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(manager.createScreenCaptureIntent(), youtubeLiveRequestCode)
+    }
+
+    @Deprecated("Legacy permission callback")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == microphonePermissionCode) {
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                launchYouTubeScreenCapture()
+            } else {
+                status.text = "Microphone permission is required for commentary audio."
+            }
         }
     }
 
@@ -1534,6 +1608,24 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 status.text = "Restore failed: " + (e.message ?: "Invalid backup file")
                 AlertDialog.Builder(this).setTitle("RESTORE FAILED").setMessage(status.text).setPositiveButton("OK", null).show()
+            }
+            return
+        }
+        if (requestCode == youtubeLiveRequestCode) {
+            if (resultCode == RESULT_OK && data != null) {
+                val liveIntent = Intent(this, YouTubeLiveService::class.java).apply {
+                    action = YouTubeLiveService.ACTION_START
+                    putExtra(YouTubeLiveService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(YouTubeLiveService.EXTRA_RESULT_DATA, data)
+                    putExtra(YouTubeLiveService.EXTRA_RTMP_URL, pendingLiveUrl)
+                }
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(liveIntent) else startService(liveIntent)
+                status.text = "YouTube Live starting · Game capture + microphone. Face camera overlay must be visible before start."
+            } else {
+                status.text = "YouTube screen-sharing permission cancelled. Restarting OCR…"
+                autoCaptureRequestLaunched = false
+                val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                requestScreenCapture(manager)
             }
             return
         }
