@@ -5,6 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -31,9 +34,15 @@ class YouTubeLiveService : Service(), ConnectChecker {
     private var projection: MediaProjection? = null
     private var stream: GenericStream? = null
     private var stopped = false
+    private val micToggleReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) { toggleMicrophone() }
+    }
 
     override fun onCreate() {
         super.onCreate()
+        val filter = IntentFilter(ACTION_TOGGLE_MIC)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(micToggleReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(micToggleReceiver, filter)
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "PBO YouTube Live", NotificationManager.IMPORTANCE_LOW))
@@ -45,21 +54,6 @@ class YouTubeLiveService : Service(), ConnectChecker {
             stopLive()
             stopSelf()
             return START_NOT_STICKY
-        }
-        if (intent?.action == ACTION_TOGGLE_MIC) {
-            val activeStream = stream
-            if (activeStream != null) {
-                if (activeStream.isAudioMuted()) {
-                    activeStream.enableAudio()
-                    update("LIVE · Microphone ON")
-                } else {
-                    activeStream.disableAudio()
-                    update("LIVE · Microphone OFF")
-                }
-            } else {
-                update("Microphone control is ready when YouTube Live starts.")
-            }
-            return START_STICKY
         }
         val notification = notification("Preparing direct YouTube stream…")
         if (Build.VERSION.SDK_INT >= 29) {
@@ -123,6 +117,17 @@ class YouTubeLiveService : Service(), ConnectChecker {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(message))
     }
 
+    private fun toggleMicrophone() {
+        val activeStream = stream ?: return
+        if (activeStream.isAudioMuted()) {
+            activeStream.enableAudio()
+            update("LIVE · Microphone ON")
+        } else {
+            activeStream.disableAudio()
+            update("LIVE · Microphone OFF")
+        }
+    }
+
     private fun stopLive() {
         if (stopped) return
         stopped = true
@@ -135,6 +140,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(micToggleReceiver) } catch (_: Exception) {}
         stopLive()
         super.onDestroy()
     }
