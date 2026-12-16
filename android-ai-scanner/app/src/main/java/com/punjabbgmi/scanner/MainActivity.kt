@@ -420,7 +420,14 @@ class MainActivity : Activity() {
     @Deprecated("Legacy permission callback")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == microphonePermissionCode) {
+        if (requestCode == faceCameraPermissionCode) {
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startFloatingOverlay()
+            } else {
+                status.text = "Camera permission denied. PBO leaderboard can still run, but face camera is off."
+                try { startService(Intent(this, LiveOverlayService::class.java)) } catch (_: Exception) {}
+            }
+        } else if (requestCode == microphonePermissionCode) {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 launchYouTubeScreenCapture()
             } else {
@@ -1515,19 +1522,6 @@ class MainActivity : Activity() {
             // Receiver was not registered.
         }
         super.onDestroy()
-    }
-
-    @Deprecated("Legacy callback retained for broad Android compatibility")
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == faceCameraPermissionCode) {
-            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                startFloatingOverlay()
-            } else {
-                status.text = "Camera permission denied. PBO leaderboard can still run, but face camera is off."
-                try { startService(Intent(this, LiveOverlayService::class.java)) } catch (_: Exception) {}
-            }
-        }
     }
 
     @Deprecated("Legacy callback retained for broad Android compatibility")
