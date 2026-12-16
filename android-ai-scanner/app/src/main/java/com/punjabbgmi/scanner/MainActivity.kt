@@ -31,11 +31,6 @@ import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
-    private lateinit var updateInfo: TextView
-    private lateinit var installUpdateButton: Button
-    private lateinit var downloadUpdateButton: Button
-    private var latestApkUrl: String? = null
-    private var updateDownloadId: Long = -1L
     private lateinit var recognized: TextView
     private lateinit var candidate: TextView
     private lateinit var teamSpinner: Spinner
@@ -125,10 +120,6 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFF071321.toInt())
         }
         val title = label("PUNJAB BGMI CHAMPIONS\nAUTO KILL SCANNER", 21f, 0xFFF3C45B.toInt())
-        updateInfo = panel("Checking for app updates…")
-        val checkUpdate = Button(this).apply { text = "CHECK FOR APP UPDATES"; setOnClickListener { checkForAppUpdate(true) } }
-        downloadUpdateButton = Button(this).apply { text = "DOWNLOAD NEW UPDATE"; isEnabled = false; setOnClickListener { downloadLatestUpdate() } }
-        installUpdateButton = Button(this).apply { text = "INSTALL DOWNLOADED UPDATE"; isEnabled = false; setOnClickListener { installDownloadedUpdate() } }
 
         status = label("Status: Not started. Start capture and approve Android's screen-sharing prompt.", 16f)
         val start = Button(this).apply {
@@ -309,10 +300,6 @@ class MainActivity : Activity() {
         refreshPlayerNames()
         val note = label("AUTO MODE: A point is added when OCR reads at least two registered player names on one kill-feed line. The first name is treated as the killer. Test in a room match: OCR can misread names or order. Clearing app data or reinstalling may erase saved scores.", 13f)
         layout.addView(title)
-        layout.addView(updateInfo)
-        layout.addView(checkUpdate)
-        layout.addView(downloadUpdateButton)
-        layout.addView(installUpdateButton)
         layout.addView(status)
         layout.addView(start)
         layout.addView(stop)
@@ -376,9 +363,6 @@ class MainActivity : Activity() {
         layout.addView(bottomStatsRow)
         layout.addView(note)
         setContentView(ScrollView(this).apply { addView(layout) })
-        updateDownloadId = scorePreferences.getLong("app_update_download_id", -1L)
-        checkForAppUpdate(false)
-        refreshDownloadedUpdateState()
         receiveCloudSyncIntent(intent)
 
         // Start the permission flow automatically when the app opens. Android still
@@ -442,98 +426,6 @@ class MainActivity : Activity() {
                 status.text = "Microphone permission is required for commentary audio."
             }
         }
-    }
-
-    private fun checkForAppUpdate(showUpToDate: Boolean) {
-        updateInfo.text = "Checking for the latest official scanner update…"
-        thread {
-            var message = "Could not check for updates. Please try again."
-            var apkUrl: String? = null
-            var updateAvailable = false
-            try {
-                val connection = URL("https://api.github.com/repos/pubggold970-cyber/punjab-bgmi-champions/releases/latest").openConnection() as HttpURLConnection
-                connection.connectTimeout = 12000
-                connection.readTimeout = 12000
-                connection.setRequestProperty("Accept", "application/vnd.github+json")
-                connection.setRequestProperty("User-Agent", "Punjab-BGMI-Scanner")
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                connection.disconnect()
-                val release = JSONObject(body)
-                val tag = release.optString("tag_name", "")
-                val remoteVersion = tag.substringAfter("scanner-v", tag.removePrefix("v"))
-                val currentVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
-                val assets = release.optJSONArray("assets") ?: JSONArray()
-                for (i in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(i) ?: continue
-                    if (asset.optString("name").endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = asset.optString("browser_download_url").takeIf { it.startsWith("https://") }
-                        break
-                    }
-                }
-                updateAvailable = apkUrl != null && compareVersionNumbers(remoteVersion, currentVersion) > 0
-                message = if (updateAvailable) "New update available · Version $remoteVersion" else "You’re up to date · Version $currentVersion"
-            } catch (_: Exception) { message = "Update check unavailable. Check your internet and try again." }
-            runOnUiThread {
-                updateInfo.text = message
-                latestApkUrl = apkUrl
-                downloadUpdateButton.isEnabled = updateAvailable
-                if (updateAvailable) AlertDialog.Builder(this).setTitle("NEW UPDATE AVAILABLE").setMessage(message).setPositiveButton("DOWNLOAD") { _, _ -> downloadLatestUpdate() }.setNegativeButton("LATER", null).show()
-                else if (showUpToDate && message.startsWith("You’re up to date")) AlertDialog.Builder(this).setMessage(message).setPositiveButton("OK", null).show()
-            }
-        }
-    }
-
-    private fun compareVersionNumbers(remote: String, local: String): Int {
-        val a = remote.split(".").map { it.toIntOrNull() ?: 0 }
-        val b = local.split(".").map { it.toIntOrNull() ?: 0 }
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
-            if (x != y) return x.compareTo(y)
-        }
-        return 0
-    }
-
-    private fun downloadLatestUpdate() {
-        val url = latestApkUrl ?: return
-        try {
-            val request = DownloadManager.Request(Uri.parse(url)).setTitle("Punjab BGMI Scanner Update").setDescription("Downloading the latest official scanner APK").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setAllowedOverMetered(true).setAllowedOverRoaming(false).setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "PunjabBGMI-Scanner-update.apk")
-            val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-            updateDownloadId = manager.enqueue(request)
-            scorePreferences.edit().putLong("app_update_download_id", updateDownloadId).apply()
-            updateInfo.text = "Update download started. Check Android notifications for progress."
-            installUpdateButton.isEnabled = true
-        } catch (error: Exception) { updateInfo.text = "Download could not start: " + (error.message ?: "please retry") }
-    }
-
-    private fun refreshDownloadedUpdateState() {
-        if (updateDownloadId <= 0L) return
-        val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-        manager.query(DownloadManager.Query().setFilterById(updateDownloadId)).use { cursor ->
-            if (cursor != null && cursor.moveToFirst()) {
-                val state = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                installUpdateButton.isEnabled = state == DownloadManager.STATUS_SUCCESSFUL
-                if (state == DownloadManager.STATUS_SUCCESSFUL) updateInfo.text = "Update downloaded. Tap INSTALL DOWNLOADED UPDATE."
-                if (state == DownloadManager.STATUS_FAILED) updateInfo.text = "Update download failed. Please retry."
-            } else installUpdateButton.isEnabled = false
-        }
-    }
-
-    private fun installDownloadedUpdate() {
-        if (updateDownloadId <= 0L) return
-        val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-        manager.query(DownloadManager.Query().setFilterById(updateDownloadId)).use { cursor ->
-            if (cursor == null || !cursor.moveToFirst() || cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_SUCCESSFUL) {
-                updateInfo.text = "The update is not downloaded yet."; return
-            }
-        }
-        val apkUri = manager.getUriForDownloadedFile(updateDownloadId)
-        if (apkUri == null) { updateInfo.text = "Downloaded APK could not be opened. Please download again."; return }
-        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            updateInfo.text = "Allow app installs from this app, then tap INSTALL DOWNLOADED UPDATE again."
-            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))); return
-        }
-        val intent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(apkUri, "application/vnd.android.package-archive"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        startActivity(intent)
     }
 
     private fun receiveCloudSyncIntent(source: Intent?) {
