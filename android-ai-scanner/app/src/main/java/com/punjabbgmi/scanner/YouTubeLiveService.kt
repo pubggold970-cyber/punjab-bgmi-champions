@@ -118,12 +118,15 @@ class YouTubeLiveService : Service(), ConnectChecker {
     }
 
     private fun toggleMicrophone() {
-        val activeStream = stream ?: return
-        if (activeStream.isAudioMuted()) {
-            activeStream.enableAudio()
+        val microphone = stream?.audioSource as? MicrophoneSource ?: run {
+            update("Microphone control is unavailable.")
+            return
+        }
+        if (microphone.isMuted()) {
+            microphone.unMute()
             update("LIVE · Microphone ON")
         } else {
-            activeStream.disableAudio()
+            microphone.mute()
             update("LIVE · Microphone OFF")
         }
     }
