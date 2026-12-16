@@ -1,4 +1,4 @@
-name: Build PBO Live Studio Android App (No Manual Signing Key)
+name: Build PBO Live Studio v0.4.5 Android App
 on:
   workflow_dispatch:
   push:
@@ -30,13 +30,13 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: pbo-live-studio-v0.4.4
+          name: pbo-live-studio-v0.4.5
           path: android-ai-scanner/app/build/outputs/apk/debug/app-debug.apk
       - name: Publish downloadable APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: pbo-v0.4.4
-          name: PBO Live Studio v0.4.4
+          tag_name: pbo-v0.4.5
+          name: PBO Live Studio v0.4.5
           files: android-ai-scanner/app/build/outputs/apk/debug/app-debug.apk
           make_latest: true
         env:
