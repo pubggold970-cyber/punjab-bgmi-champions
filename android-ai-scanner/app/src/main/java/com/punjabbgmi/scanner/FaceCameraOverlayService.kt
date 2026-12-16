@@ -56,7 +56,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         }
         val stopIntent = Intent(this, FaceCameraOverlayService::class.java).setAction(ACTION_STOP)
         val stopPendingIntent = PendingIntent.getService(this, 431, stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0))
         val notification = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, channelId)
         } else {
@@ -169,7 +169,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     }
 
     private fun updatePreviewTransform(view: TextureView) {
-        val rotation = if (Build.VERSION.SDK_INT >= 30) display?.rotation ?: Surface.ROTATION_0 else @Suppress("DEPRECATION") (windowManager.defaultDisplay.rotation)
+        @Suppress("DEPRECATION") val rotation = windowManager.defaultDisplay.rotation
         val degrees = when (rotation) { Surface.ROTATION_90 -> 90f; Surface.ROTATION_180 -> 180f; Surface.ROTATION_270 -> 270f; else -> 0f }
         val matrix = android.graphics.Matrix()
         val cx = view.width / 2f
