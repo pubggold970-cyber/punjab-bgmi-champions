@@ -115,9 +115,8 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
             addControl("−") { resizeWindow(-1) }
             addControl("+") { resizeWindow(1) }
             addControl("MIC") {
-                val mic = Intent(this@FaceCameraOverlayService, YouTubeLiveService::class.java)
-                    .setAction(YouTubeLiveService.ACTION_TOGGLE_MIC)
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(mic) else startService(mic)
+                val mic = Intent(YouTubeLiveService.ACTION_TOGGLE_MIC).setPackage(packageName)
+                sendBroadcast(mic)
             }
             addControl("CAM") {
                 cameraEnabled = !cameraEnabled
