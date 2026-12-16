@@ -78,7 +78,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
 
             val encoder = GenericStream(this, this, NoVideoSource(), MicrophoneSource())
             encoder.glInterface.setForceRender(true, 20)
-            val videoReady = encoder.prepareVideo(1280, 720, 1_000_000, rotation = 0)
+            val videoReady = encoder.prepareVideo(854, 480, 650_000, rotation = 0)
             val audioReady = encoder.prepareAudio(32000, true, 64000, echoCanceler = true, noiseSuppressor = true)
             if (!videoReady || !audioReady) throw IllegalStateException("This phone could not prepare video/audio encoding")
             encoder.changeVideoSource(ScreenSource(applicationContext, projection!!))
