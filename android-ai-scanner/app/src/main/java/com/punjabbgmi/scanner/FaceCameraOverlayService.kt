@@ -6,6 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
+import android.content.ComponentCallbacks
+import android.content.res.Configuration
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.PixelFormat
@@ -16,6 +18,7 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.os.Build
 import android.os.IBinder
+import android.app.PendingIntent
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.Surface
@@ -33,10 +36,15 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var closing = false
+    private val configurationListener = object : ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) { resizeForCurrentOrientation() }
+        override fun onLowMemory() {}
+    }
 
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        registerComponentCallbacks(configurationListener)
         createNotification()
     }
 
@@ -46,6 +54,9 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
             val channel = NotificationChannel(channelId, "PBO Face Camera", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
+        val stopIntent = Intent(this, FaceCameraOverlayService::class.java).setAction(ACTION_STOP)
+        val stopPendingIntent = PendingIntent.getService(this, 431, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         val notification = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, channelId)
         } else {
@@ -55,12 +66,14 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
             .setContentText("Drag the camera window to move it; pinch with two fingers to resize.")
             .setSmallIcon(android.R.drawable.presence_video_online)
             .setOngoing(true)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "STOP FACE CAMERA", stopPendingIntent)
             .build()
         if (Build.VERSION.SDK_INT >= 29) startForeground(43, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
         else startForeground(43, notification)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             stopSelf()
             return START_NOT_STICKY
@@ -139,6 +152,32 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         }
     }
 
+    private fun resizeForCurrentOrientation() {
+        val view = window ?: return
+        val p = params ?: return
+        val metrics = resources.displayMetrics
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val maxWidth = (metrics.widthPixels * if (landscape) 0.42f else 0.62f).toInt()
+        val width = p.width.coerceAtMost(maxWidth.coerceAtLeast(dp(120)))
+        val aspect = if (landscape) 4f / 3f else 3f / 4f
+        p.width = width
+        p.height = (width / aspect).toInt().coerceIn(dp(80), (metrics.heightPixels * 0.42f).toInt())
+        p.x = p.x.coerceIn(0, (metrics.widthPixels - p.width).coerceAtLeast(0))
+        p.y = p.y.coerceIn(0, (metrics.heightPixels - p.height).coerceAtLeast(0))
+        try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
+        texture?.let { updatePreviewTransform(it) }
+    }
+
+    private fun updatePreviewTransform(view: TextureView) {
+        val rotation = if (Build.VERSION.SDK_INT >= 30) display?.rotation ?: Surface.ROTATION_0 else @Suppress("DEPRECATION") (windowManager.defaultDisplay.rotation)
+        val degrees = when (rotation) { Surface.ROTATION_90 -> 90f; Surface.ROTATION_180 -> 180f; Surface.ROTATION_270 -> 270f; else -> 0f }
+        val matrix = android.graphics.Matrix()
+        val cx = view.width / 2f
+        val cy = view.height / 2f
+        if (degrees != 0f) matrix.postRotate(degrees, cx, cy)
+        view.setTransform(matrix)
+    }
+
     private fun distance(e: MotionEvent): Float {
         if (e.pointerCount < 2) return 0f
         val dx = e.getX(0) - e.getX(1)
@@ -183,14 +222,20 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         catch (_: Exception) { stopSelf() }
     }
 
-    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) { texture?.let { updatePreviewTransform(it) } }
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         closing = true
+        unregisterComponentCallbacks(configurationListener)
         try { session?.stopRepeating() } catch (_: Exception) {}
         try { session?.close() } catch (_: Exception) {}
         try { camera?.close() } catch (_: Exception) {}
@@ -201,4 +246,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object { const val ACTION_STOP = "com.punjabbgmi.scanner.action.STOP_FACE_CAMERA" }
 }
