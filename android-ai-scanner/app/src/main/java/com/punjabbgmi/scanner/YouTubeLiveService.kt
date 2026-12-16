@@ -20,6 +20,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
     companion object {
         const val ACTION_START = "com.punjabbgmi.pbo.YOUTUBE_START"
         const val ACTION_STOP = "com.punjabbgmi.pbo.YOUTUBE_STOP"
+        const val ACTION_TOGGLE_MIC = "com.punjabbgmi.pbo.YOUTUBE_TOGGLE_MIC"
         const val EXTRA_RESULT_CODE = "youtube_result_code"
         const val EXTRA_RESULT_DATA = "youtube_result_data"
         const val EXTRA_RTMP_URL = "youtube_rtmp_url"
@@ -44,6 +45,21 @@ class YouTubeLiveService : Service(), ConnectChecker {
             stopLive()
             stopSelf()
             return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_TOGGLE_MIC) {
+            val activeStream = stream
+            if (activeStream != null) {
+                if (activeStream.isAudioMuted()) {
+                    activeStream.enableAudio()
+                    update("LIVE · Microphone ON")
+                } else {
+                    activeStream.disableAudio()
+                    update("LIVE · Microphone OFF")
+                }
+            } else {
+                update("Microphone control is ready when YouTube Live starts.")
+            }
+            return START_STICKY
         }
         val notification = notification("Preparing direct YouTube stream…")
         if (Build.VERSION.SDK_INT >= 29) {
