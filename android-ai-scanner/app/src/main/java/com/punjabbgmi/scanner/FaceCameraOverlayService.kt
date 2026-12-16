@@ -26,6 +26,7 @@ import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 
 class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
@@ -36,6 +37,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var closing = false
+    private var cameraEnabled = true
     private val configurationListener = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) { resizeForCurrentOrientation() }
         override fun onLowMemory() {}
@@ -89,12 +91,39 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
             setBackgroundColor(0xEE101820.toInt())
             addView(preview, FrameLayout.LayoutParams(-1, -1))
             addView(TextView(this@FaceCameraOverlayService).apply {
-                text = "PBO FACE CAM  ·  DRAG / PINCH"
+                text = "☰  PBO FACE CAM · DRAG / PINCH"
                 textSize = 9f
                 setTextColor(0xFFFFFFFF.toInt())
                 setBackgroundColor(0x99000000.toInt())
-                setPadding(6, 4, 6, 4)
-            }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+                setPadding(6, 5, 6, 5)
+            }, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+            val controls = LinearLayout(this@FaceCameraOverlayService).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(0xDD102A55.toInt())
+            }
+            fun addControl(label: String, action: () -> Unit) {
+                controls.addView(TextView(this@FaceCameraOverlayService).apply {
+                    text = label
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    setTextColor(0xFFFFFFFF.toInt())
+                    setPadding(8, 8, 8, 8)
+                    setOnClickListener { action() }
+                }, LinearLayout.LayoutParams(0, dp(38), 1f))
+            }
+            addControl("−") { resizeWindow(-1) }
+            addControl("+") { resizeWindow(1) }
+            addControl("MIC") {
+                val mic = Intent(this@FaceCameraOverlayService, YouTubeLiveService::class.java)
+                    .setAction(YouTubeLiveService.ACTION_TOGGLE_MIC)
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(mic) else startService(mic)
+            }
+            addControl("CAM") {
+                cameraEnabled = !cameraEnabled
+                if (cameraEnabled) texture?.let { if (it.isAvailable) openFrontCamera() } else closeCamera()
+            }
+            addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         }
         window = frame
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
@@ -152,6 +181,17 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         }
     }
 
+    private fun resizeWindow(direction: Int) {
+        val view = window ?: return
+        val p = params ?: return
+        val maxWidth = (resources.displayMetrics.widthPixels * 0.72f).toInt()
+        val newWidth = (p.width + dp(24) * direction).coerceIn(dp(120), maxWidth)
+        val ratio = p.height.toFloat() / p.width.toFloat()
+        p.width = newWidth
+        p.height = (newWidth * ratio).toInt().coerceIn(dp(80), dp(320))
+        try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
+    }
+
     private fun resizeForCurrentOrientation() {
         val view = window ?: return
         val p = params ?: return
@@ -169,13 +209,9 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     }
 
     private fun updatePreviewTransform(view: TextureView) {
-        @Suppress("DEPRECATION") val rotation = wm.defaultDisplay.rotation
-        val degrees = when (rotation) { Surface.ROTATION_90 -> 90f; Surface.ROTATION_180 -> 180f; Surface.ROTATION_270 -> 270f; else -> 0f }
-        val matrix = android.graphics.Matrix()
-        val cx = view.width / 2f
-        val cy = view.height / 2f
-        if (degrees != 0f) matrix.postRotate(degrees, cx, cy)
-        view.setTransform(matrix)
+        // Avoid applying display rotation twice to the front-camera preview.
+        view.setTransform(android.graphics.Matrix())
+        view.scaleX = -1f
     }
 
     private fun distance(e: MotionEvent): Float {
@@ -189,7 +225,16 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         openFrontCamera()
     }
 
+    private fun closeCamera() {
+        try { session?.stopRepeating() } catch (_: Exception) {}
+        try { session?.close() } catch (_: Exception) {}
+        try { camera?.close() } catch (_: Exception) {}
+        session = null
+        camera = null
+    }
+
     private fun openFrontCamera() {
+        if (!cameraEnabled || camera != null) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
         try {
             val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -247,5 +292,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    companion object { const val ACTION_STOP = "com.punjabbgmi.scanner.action.STOP_FACE_CAMERA" }
+    companion object {
+        const val ACTION_STOP = "com.punjabbgmi.scanner.action.STOP_FACE_CAMERA"
+    }
 }
