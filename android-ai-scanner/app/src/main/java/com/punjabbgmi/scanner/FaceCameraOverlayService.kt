@@ -169,7 +169,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     }
 
     private fun updatePreviewTransform(view: TextureView) {
-        @Suppress("DEPRECATION") val rotation = windowManager.defaultDisplay.rotation
+        @Suppress("DEPRECATION") val rotation = wm.defaultDisplay.rotation
         val degrees = when (rotation) { Surface.ROTATION_90 -> 90f; Surface.ROTATION_180 -> 180f; Surface.ROTATION_270 -> 270f; else -> 0f }
         val matrix = android.graphics.Matrix()
         val cx = view.width / 2f
