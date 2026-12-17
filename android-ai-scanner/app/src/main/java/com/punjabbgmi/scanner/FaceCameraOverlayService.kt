@@ -144,7 +144,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
         baseWindowWidth = dp(220)
         baseWindowHeight = dp(300)
-        initialDisplayRotation = if (Build.VERSION.SDK_INT >= 30) display?.rotation ?: Surface.ROTATION_0 else @Suppress("DEPRECATION") (windowManagerDefaultDisplayRotation())
+        initialDisplayRotation = windowManagerDefaultDisplayRotation()
         val p = WindowManager.LayoutParams(
             baseWindowWidth, baseWindowHeight, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -218,8 +218,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         val p = params ?: return
         if (baseWindowWidth <= 0 || baseWindowHeight <= 0) return
 
-        val currentRotation = if (Build.VERSION.SDK_INT >= 30) display?.rotation ?: Surface.ROTATION_0
-            else windowManagerDefaultDisplayRotation()
+        val currentRotation = windowManagerDefaultDisplayRotation()
         val delta = (currentRotation - initialDisplayRotation + 4) % 4
         val rotated = delta % 2 == 1
 
@@ -234,8 +233,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         view.rotation = -delta * 90f
 
         val metrics = resources.displayMetrics
-        val visibleWidth = if (rotated) baseWindowWidth else baseWindowWidth
-        val visibleHeight = if (rotated) baseWindowHeight else baseWindowHeight
         p.x = (oldCenterX - p.width / 2).coerceIn(0, (metrics.widthPixels - p.width).coerceAtLeast(0))
         p.y = (oldCenterY - p.height / 2).coerceIn(0, (metrics.heightPixels - p.height).coerceAtLeast(0))
         try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
