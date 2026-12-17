@@ -38,6 +38,8 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private var session: CameraCaptureSession? = null
     private var closing = false
     private var cameraEnabled = true
+    private var selectedCameraId: String? = null
+    private var tiltedLayout = false
     private val configurationListener = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) { resizeForCurrentOrientation() }
         override fun onLowMemory() {}
@@ -47,6 +49,9 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         registerComponentCallbacks(configurationListener)
+        val saved = getSharedPreferences("pbo_face_camera", MODE_PRIVATE)
+        selectedCameraId = saved.getString("camera_id", null)
+        tiltedLayout = saved.getBoolean("tilted_layout", false)
         createNotification()
     }
 
@@ -65,7 +70,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }.setContentTitle("PBO Face Camera active")
-            .setContentText("Drag the camera window to move it; pinch with two fingers to resize.")
+            .setContentText("Choose camera source and Straight / Tilted layout in the floating controls.")
             .setSmallIcon(android.R.drawable.presence_video_online)
             .setOngoing(true)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "STOP FACE CAMERA", stopPendingIntent)
@@ -105,10 +110,10 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
             fun addControl(label: String, action: () -> Unit) {
                 controls.addView(TextView(this@FaceCameraOverlayService).apply {
                     text = label
-                    textSize = 12f
+                    textSize = 9f
                     gravity = Gravity.CENTER
                     setTextColor(0xFFFFFFFF.toInt())
-                    setPadding(8, 8, 8, 8)
+                    setPadding(3, 8, 3, 8)
                     setOnClickListener { action() }
                 }, LinearLayout.LayoutParams(0, dp(38), 1f))
             }
@@ -122,12 +127,18 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                 cameraEnabled = !cameraEnabled
                 if (cameraEnabled) texture?.let { if (it.isAvailable) openFrontCamera() } else closeCamera()
             }
+            addControl("SRC") { cycleCameraSource() }
+            addControl(if (tiltedLayout) "TILT" else "STRAIGHT") {
+                tiltedLayout = !tiltedLayout
+                applyCameraLayout()
+            }
+            addControl("SAVE") { saveCameraLayout() }
             addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         }
         window = frame
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
         val p = WindowManager.LayoutParams(
-            dp(220), dp(145), type,
+            dp(220), dp(300), type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START; x = dp(18); y = dp(110) }
@@ -211,6 +222,32 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         // Avoid applying display rotation twice to the front-camera preview.
         view.setTransform(android.graphics.Matrix())
         view.scaleX = -1f
+        view.rotation = if (tiltedLayout) 8f else 0f
+    }
+
+    private fun applyCameraLayout() {
+        texture?.let { updatePreviewTransform(it) }
+        window?.let { view -> try { wm.updateViewLayout(view, params) } catch (_: Exception) {} }
+    }
+
+    private fun saveCameraLayout() {
+        getSharedPreferences("pbo_face_camera", MODE_PRIVATE).edit()
+            .putString("camera_id", selectedCameraId)
+            .putBoolean("tilted_layout", tiltedLayout)
+            .apply()
+    }
+
+    private fun cycleCameraSource() {
+        try {
+            val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val ids = manager.cameraIdList.toList()
+            if (ids.isEmpty()) return
+            val current = ids.indexOf(selectedCameraId).let { if (it < 0) 0 else it }
+            selectedCameraId = ids[(current + 1) % ids.size]
+            saveCameraLayout()
+            closeCamera()
+            if (cameraEnabled) texture?.let { if (it.isAvailable) openFrontCamera() }
+        } catch (_: Exception) {}
     }
 
     private fun distance(e: MotionEvent): Float {
@@ -237,8 +274,11 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
         try {
             val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT }
-                ?: manager.cameraIdList.firstOrNull() ?: return
+            val ids = manager.cameraIdList
+            val id = selectedCameraId?.takeIf { ids.contains(it) }
+                ?: ids.firstOrNull { manager.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT }
+                ?: ids.firstOrNull() ?: return
+            selectedCameraId = id
             manager.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(device: CameraDevice) {
                     camera = device
