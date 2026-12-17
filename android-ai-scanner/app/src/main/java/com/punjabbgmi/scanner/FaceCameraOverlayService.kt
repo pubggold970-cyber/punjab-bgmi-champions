@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
+import android.graphics.Matrix
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
@@ -40,11 +41,10 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private var cameraEnabled = true
     private var selectedCameraId: String? = null
     private var tiltedLayout = false
-    // Keep the face-camera composition in portrait orientation even when the
-    // device/display rotates for landscape gameplay.
-    private var baseWindowWidth = 0
-    private var baseWindowHeight = 0
-    private var initialDisplayRotation = Surface.ROTATION_0
+    // Camera sensor orientation is corrected inside the preview only. The floating
+    // window itself is never rotated, so the head/body cannot be turned upside down.
+    private var cameraSensorOrientation = 0
+    private var cameraLensFacing = android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
     private val configurationListener = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) { applyOrientationLock() }
         override fun onLowMemory() {}
@@ -142,11 +142,8 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         }
         window = frame
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
-        baseWindowWidth = dp(220)
-        baseWindowHeight = dp(300)
-        initialDisplayRotation = windowManagerDefaultDisplayRotation()
         val p = WindowManager.LayoutParams(
-            baseWindowWidth, baseWindowHeight, type,
+            dp(220), dp(300), type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START; x = dp(18); y = dp(110) }
@@ -214,36 +211,35 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private fun windowManagerDefaultDisplayRotation(): Int = wm.defaultDisplay.rotation
 
     private fun applyOrientationLock() {
-        val view = window ?: return
-        val p = params ?: return
-        if (baseWindowWidth <= 0 || baseWindowHeight <= 0) return
-
-        val currentRotation = windowManagerDefaultDisplayRotation()
-        val delta = (currentRotation - initialDisplayRotation + 4) % 4
-        val rotated = delta % 2 == 1
-
-        // Swap the actual window bounds and counter-rotate its content. This
-        // keeps the face camera portrait (head above body) in landscape gameplay.
-        val oldCenterX = p.x + p.width / 2
-        val oldCenterY = p.y + p.height / 2
-        p.width = if (rotated) baseWindowHeight else baseWindowWidth
-        p.height = if (rotated) baseWindowWidth else baseWindowHeight
-        view.pivotX = p.width / 2f
-        view.pivotY = p.height / 2f
-        view.rotation = -delta * 90f
-
-        val metrics = resources.displayMetrics
-        p.x = (oldCenterX - p.width / 2).coerceIn(0, (metrics.widthPixels - p.width).coerceAtLeast(0))
-        p.y = (oldCenterY - p.height / 2).coerceIn(0, (metrics.heightPixels - p.height).coerceAtLeast(0))
-        try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
+        // Recalculate only the camera image. Never rotate the overlay container.
         texture?.let { updatePreviewTransform(it) }
     }
 
     private fun updatePreviewTransform(view: TextureView) {
-        // Avoid applying display rotation twice to the front-camera preview.
-        view.setTransform(android.graphics.Matrix())
-        view.scaleX = -1f
-        view.rotation = if (tiltedLayout) 8f else 0f
+        if (view.width <= 0 || view.height <= 0) return
+        val displayDegrees = when (windowManagerDefaultDisplayRotation()) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+        val rotationDegrees = (cameraSensorOrientation - displayDegrees + 360) % 360
+        val cx = view.width / 2f
+        val cy = view.height / 2f
+        val matrix = Matrix()
+        matrix.setRotate(rotationDegrees.toFloat(), cx, cy)
+
+        // A quarter-turn swaps width/height; scale the preview to fill its fixed
+        // portrait window without changing the window's orientation or controls.
+        if (rotationDegrees % 180 != 0) {
+            val scale = maxOf(view.width.toFloat() / view.height, view.height.toFloat() / view.width)
+            matrix.postScale(scale, scale, cx, cy)
+        }
+        if (cameraLensFacing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT) {
+            matrix.postScale(-1f, 1f, cx, cy)
+        }
+        if (tiltedLayout) matrix.postRotate(8f, cx, cy)
+        view.setTransform(matrix)
     }
 
     private fun applyCameraLayout() {
@@ -300,6 +296,11 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                 ?: ids.firstOrNull { manager.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT }
                 ?: ids.firstOrNull() ?: return
             selectedCameraId = id
+            val characteristics = manager.getCameraCharacteristics(id)
+            cameraSensorOrientation = characteristics.get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+            cameraLensFacing = characteristics.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING)
+                ?: android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
+            texture?.let { updatePreviewTransform(it) }
             manager.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(device: CameraDevice) {
                     camera = device
