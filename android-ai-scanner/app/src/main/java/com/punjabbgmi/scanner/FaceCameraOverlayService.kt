@@ -223,7 +223,14 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
             Surface.ROTATION_270 -> 270
             else -> 0
         }
-        val rotationDegrees = (cameraSensorOrientation - displayDegrees + 360) % 360
+        // Camera2 preview rotation differs for front and rear lenses. The front
+        // sensor must ADD display rotation; subtracting it made the face preview
+        // swing/tilt when Android changed between portrait and landscape.
+        val rotationDegrees = if (cameraLensFacing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT) {
+            (cameraSensorOrientation + displayDegrees) % 360
+        } else {
+            (cameraSensorOrientation - displayDegrees + 360) % 360
+        }
         val cx = view.width / 2f
         val cy = view.height / 2f
         val matrix = Matrix()
