@@ -1169,13 +1169,49 @@ class MainActivity : Activity() {
                     playerMatchKills[60 + slot] = 0
                 }
                 activeTeamCount--
-                scorePreferences.edit().remove("last_confirmed_team").apply()
-                val editor = scorePreferences.edit().putInt("active_team_count", activeTeamCount)
+                eliminationOrder.replaceAll { team ->
+                    when {
+                        team == selected -> -1
+                        team > selected -> team - 1
+                        else -> team
+                    }
+                }
+                eliminationOrder.removeAll { it < 0 }
+                activeFeedEvents.clear()
+                pendingFeedSightings.clear()
+                missingFeedSightings.clear()
+                candidateFingerprint = ""
+                candidateReady = false
+                val editor = scorePreferences.edit()
+                    .remove("last_confirmed_team")
+                    .remove("last_confirmed_player")
+                    .putInt("active_team_count", activeTeamCount)
+                    .putString("elimination_order_$currentMatch", eliminationOrder.joinToString(","))
+                    .remove("last_eliminated_team")
+                    .remove("last_eliminated_rank")
+                val statPrefixes = listOf(
+                    "team_matches", "team_wins", "team_win_rate", "team_alive",
+                    "team_knock", "team_dead", "team_grenade", "team_smoke", "team_medkit"
+                )
+                val savedStats = scorePreferences.all
+                for (index in selected until 15) {
+                    for (prefix in statPrefixes) {
+                        val value = savedStats["${prefix}_${index + 1}"]
+                        val destination = "${prefix}_$index"
+                        when (value) {
+                            is Int -> editor.putInt(destination, value)
+                            is Float -> editor.putFloat(destination, value)
+                            is Long -> editor.putLong(destination, value)
+                            else -> editor.remove(destination)
+                        }
+                    }
+                }
+                for (prefix in statPrefixes) editor.remove("${prefix}_15")
                 for (index in 0 until 16) {
                     editor.putString("team_name_$index", teamNames[index]).putInt("team_$index", teamPoints[index]).putInt("match_start_points_$index", matchStartPoints[index]).putInt("player_count_$index", playerCounts[index])
                     for (slot in 0 until 4) {
                         val p = index * 4 + slot
-                        editor.putString("player_name_$p", playerNames[p]).putInt("player_kills_$p", playerKills[p]).putInt("player_match_kills_$p", playerMatchKills[p])
+                        editor.putString("player_name_$p", playerNames[p]).putInt("player_kills_$p", playerKills[p]).putInt("player_match_kills_$p", playerMatchKills[p]).putInt("player_match_kills_$p", playerMatchKills[p])
                     }
                 }
                 editor.apply(); teamAdapter.clear(); teamAdapter.addAll(teamNames.take(activeTeamCount)); teamAdapter.notifyDataSetChanged()
