@@ -227,7 +227,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
 
     private fun applyCameraLayout() {
         texture?.let { updatePreviewTransform(it) }
-        window?.let { view -> try { wm.updateViewLayout(view, params) } catch (_: Exception) {} }
+        window?.let { view -> params?.let { p -> try { wm.updateViewLayout(view, p) } catch (_: Exception) {} } }
     }
 
     private fun saveCameraLayout() {
