@@ -1,4 +1,4 @@
-name: Build PBO Live Studio v0.4.6 Signed Android App
+name: Build PBO Live Studio v0.4.7 (Separate Install)
 on:
   workflow_dispatch:
   push:
@@ -25,33 +25,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Prepare Android signing key
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/pbo-upload-key.jks"
-          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/pbo-upload-key.jks" >> "$GITHUB_ENV"
-          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
-      - name: Build signed release APK
+      - name: Build separately installable APK
         run: gradle -p android-ai-scanner :app:assembleRelease
-      - name: Upload signed APK
+      - name: Rename APK
+        run: cp android-ai-scanner/app/build/outputs/apk/release/app-release.apk PBO-Live-Studio-New-Install-v0.4.7.apk
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pbo-live-studio-v0.4.6-signed
-          path: android-ai-scanner/app/build/outputs/apk/release/app-release.apk
+          name: PBO-Live-Studio-New-Install-v0.4.7
+          path: PBO-Live-Studio-New-Install-v0.4.7.apk
           if-no-files-found: error
-      - name: Publish signed APK
+      - name: Publish APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: pbo-v0.4.6
-          name: PBO Live Studio v0.4.6
-          files: android-ai-scanner/app/build/outputs/apk/release/app-release.apk
-          make_latest: true
+          tag_name: pbo-new-v0.4.7
+          name: PBO Live Studio v0.4.7 (New Install)
+          files: PBO-Live-Studio-New-Install-v0.4.7.apk
+          make_latest: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
