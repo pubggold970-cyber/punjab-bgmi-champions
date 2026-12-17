@@ -1,4 +1,4 @@
-name: Build PBO Live Studio v0.5.0 (Separate Install)
+name: Build PBO Live Studio v0.5.1 (Separate Install)
 on:
   workflow_dispatch:
   push:
@@ -28,19 +28,19 @@ jobs:
       - name: Build separately installable APK
         run: gradle -p android-ai-scanner :app:assembleRelease
       - name: Rename APK
-        run: cp android-ai-scanner/app/build/outputs/apk/release/app-release.apk PBO-Live-Studio-New-Install-v0.5.0.apk
+        run: cp android-ai-scanner/app/build/outputs/apk/release/app-release.apk PBO-Live-Studio-New-Install-v0.5.1.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PBO-Live-Studio-New-Install-v0.5.0
-          path: PBO-Live-Studio-New-Install-v0.5.0.apk
+          name: PBO-Live-Studio-New-Install-v0.5.1
+          path: PBO-Live-Studio-New-Install-v0.5.1.apk
           if-no-files-found: error
       - name: Publish APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: pbo-new-v0.5.0
-          name: PBO Live Studio v0.5.0 (New Install)
-          files: PBO-Live-Studio-New-Install-v0.5.0.apk
+          tag_name: pbo-new-v0.5.1
+          name: PBO Live Studio v0.5.1 (New Install)
+          files: PBO-Live-Studio-New-Install-v0.5.1.apk
           make_latest: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
