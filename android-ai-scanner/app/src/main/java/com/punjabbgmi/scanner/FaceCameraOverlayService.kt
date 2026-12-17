@@ -40,8 +40,13 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private var cameraEnabled = true
     private var selectedCameraId: String? = null
     private var tiltedLayout = false
+    // Keep the face-camera composition in portrait orientation even when the
+    // device/display rotates for landscape gameplay.
+    private var baseWindowWidth = 0
+    private var baseWindowHeight = 0
+    private var initialDisplayRotation = Surface.ROTATION_0
     private val configurationListener = object : ComponentCallbacks {
-        override fun onConfigurationChanged(newConfig: Configuration) { resizeForCurrentOrientation() }
+        override fun onConfigurationChanged(newConfig: Configuration) { applyOrientationLock() }
         override fun onLowMemory() {}
     }
 
@@ -137,8 +142,11 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         }
         window = frame
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
+        baseWindowWidth = dp(220)
+        baseWindowHeight = dp(300)
+        initialDisplayRotation = if (Build.VERSION.SDK_INT >= 30) display?.rotation ?: Surface.ROTATION_0 else @Suppress("DEPRECATION") (windowManagerDefaultDisplayRotation())
         val p = WindowManager.LayoutParams(
-            dp(220), dp(300), type,
+            baseWindowWidth, baseWindowHeight, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START; x = dp(18); y = dp(110) }
@@ -202,18 +210,34 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
     }
 
-    private fun resizeForCurrentOrientation() {
+    @Suppress("DEPRECATION")
+    private fun windowManagerDefaultDisplayRotation(): Int = wm.defaultDisplay.rotation
+
+    private fun applyOrientationLock() {
         val view = window ?: return
         val p = params ?: return
+        if (baseWindowWidth <= 0 || baseWindowHeight <= 0) return
+
+        val currentRotation = if (Build.VERSION.SDK_INT >= 30) display?.rotation ?: Surface.ROTATION_0
+            else windowManagerDefaultDisplayRotation()
+        val delta = (currentRotation - initialDisplayRotation + 4) % 4
+        val rotated = delta % 2 == 1
+
+        // Swap the actual window bounds and counter-rotate its content. This
+        // keeps the face camera portrait (head above body) in landscape gameplay.
+        val oldCenterX = p.x + p.width / 2
+        val oldCenterY = p.y + p.height / 2
+        p.width = if (rotated) baseWindowHeight else baseWindowWidth
+        p.height = if (rotated) baseWindowWidth else baseWindowHeight
+        view.pivotX = p.width / 2f
+        view.pivotY = p.height / 2f
+        view.rotation = -delta * 90f
+
         val metrics = resources.displayMetrics
-        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val maxWidth = (metrics.widthPixels * if (landscape) 0.42f else 0.62f).toInt()
-        val width = p.width.coerceAtMost(maxWidth.coerceAtLeast(dp(120)))
-        val aspect = if (landscape) 4f / 3f else 3f / 4f
-        p.width = width
-        p.height = (width / aspect).toInt().coerceIn(dp(80), (metrics.heightPixels * 0.42f).toInt())
-        p.x = p.x.coerceIn(0, (metrics.widthPixels - p.width).coerceAtLeast(0))
-        p.y = p.y.coerceIn(0, (metrics.heightPixels - p.height).coerceAtLeast(0))
+        val visibleWidth = if (rotated) baseWindowWidth else baseWindowWidth
+        val visibleHeight = if (rotated) baseWindowHeight else baseWindowHeight
+        p.x = (oldCenterX - p.width / 2).coerceIn(0, (metrics.widthPixels - p.width).coerceAtLeast(0))
+        p.y = (oldCenterY - p.height / 2).coerceIn(0, (metrics.heightPixels - p.height).coerceAtLeast(0))
         try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
         texture?.let { updatePreviewTransform(it) }
     }
