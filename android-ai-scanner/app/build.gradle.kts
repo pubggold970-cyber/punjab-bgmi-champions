@@ -8,25 +8,16 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.punjabbgmi.pbo"
+        applicationId = "com.punjabbgmi.pbo.newinstall"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.4.6"
-    }
-
-    signingConfigs {
-        create("release") {
-            storeFile = file(System.getenv("ANDROID_KEYSTORE_FILE") ?: "missing-keystore.jks")
-            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
-        }
+        versionCode = 10
+        versionName = "0.4.7"
     }
 
     buildTypes {
         getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
