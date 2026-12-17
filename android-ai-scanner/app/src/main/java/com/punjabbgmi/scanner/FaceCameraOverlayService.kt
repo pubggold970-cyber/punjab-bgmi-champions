@@ -139,7 +139,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                 tiltedLayout = !tiltedLayout
                 applyCameraLayout()
             }
-            addControl("ROT 0") { windowRotationDegrees = 0f; viewRotation(frame); saveCameraLayout() }
+            addControl("ROT 0") { windowRotationDegrees = 0f; viewRotation(this@apply); saveCameraLayout() }
             addControl("SAVE") { saveCameraLayout() }
             addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         }
