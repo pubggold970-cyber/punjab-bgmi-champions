@@ -97,34 +97,33 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         val frame = FrameLayout(this).apply {
             setBackgroundColor(0xEE101820.toInt())
             addView(preview, FrameLayout.LayoutParams(-1, -1))
-            addView(TextView(this@FaceCameraOverlayService).apply {
-                text = "☰  PBO FACE CAM · DRAG / PINCH"
+            val header = LinearLayout(this@FaceCameraOverlayService).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(0x88000000.toInt())
+            }
+            header.addView(TextView(this@FaceCameraOverlayService).apply {
+                text = "☰  PBO FACE CAM"
                 textSize = 9f
                 setTextColor(0xFFFFFFFF.toInt())
-                setBackgroundColor(0x99000000.toInt())
                 setPadding(6, 5, 6, 5)
-            }, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-            val controls = LinearLayout(this@FaceCameraOverlayService).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                setBackgroundColor(0xDD102A55.toInt())
-            }
-            fun addControl(label: String, action: () -> Unit) {
-                controls.addView(TextView(this@FaceCameraOverlayService).apply {
+            }, LinearLayout.LayoutParams(0, dp(32), 1f))
+            fun addHeaderControl(label: String, action: () -> Unit) {
+                header.addView(TextView(this@FaceCameraOverlayService).apply {
                     text = label
                     textSize = 9f
                     gravity = Gravity.CENTER
                     setTextColor(0xFFFFFFFF.toInt())
-                    setPadding(3, 8, 3, 8)
+                    setPadding(8, 5, 8, 5)
                     setOnClickListener { action() }
-                }, LinearLayout.LayoutParams(0, dp(38), 1f))
+                }, LinearLayout.LayoutParams(-2, dp(32)))
             }
-            addControl("MIC") {
+            addHeaderControl("MIC") {
                 val mic = Intent(YouTubeLiveService.ACTION_TOGGLE_MIC).setPackage(packageName)
                 sendBroadcast(mic)
             }
-            addControl("SAVE") { saveCameraLayout() }
-            addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            addHeaderControl("SAVE") { saveCameraLayout() }
+            addView(header, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         }
         window = frame
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
