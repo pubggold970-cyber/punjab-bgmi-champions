@@ -40,7 +40,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private var closing = false
     private var cameraEnabled = true
     private var selectedCameraId: String? = null
-    private var tiltedLayout = false
     private var windowRotationDegrees = 0f
     // Camera sensor orientation is corrected inside the preview only. The floating
     // window itself is never rotated, so the head/body cannot be turned upside down.
@@ -57,7 +56,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         registerComponentCallbacks(configurationListener)
         val saved = getSharedPreferences("pbo_face_camera", MODE_PRIVATE)
         selectedCameraId = saved.getString("camera_id", null)
-        tiltedLayout = saved.getBoolean("tilted_layout", false)
         windowRotationDegrees = saved.getFloat("window_rotation_degrees", 0f)
         createNotification()
     }
@@ -77,7 +75,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }.setContentTitle("PBO Face Camera active")
-            .setContentText("Choose camera source and Straight / Tilted layout in the floating controls.")
+            .setContentText("Drag to move; use two fingers to rotate the camera frame.")
             .setSmallIcon(android.R.drawable.presence_video_online)
             .setOngoing(true)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "STOP FACE CAMERA", stopPendingIntent)
@@ -124,8 +122,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                     setOnClickListener { action() }
                 }, LinearLayout.LayoutParams(0, dp(38), 1f))
             }
-            addControl("−") { resizeWindow(-1) }
-            addControl("+") { resizeWindow(1) }
             addControl("MIC") {
                 val mic = Intent(YouTubeLiveService.ACTION_TOGGLE_MIC).setPackage(packageName)
                 sendBroadcast(mic)
@@ -135,11 +131,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                 if (cameraEnabled) texture?.let { if (it.isAvailable) openFrontCamera() } else closeCamera()
             }
             addControl("SRC") { cycleCameraSource() }
-            addControl(if (tiltedLayout) "TILT" else "STRAIGHT") {
-                tiltedLayout = !tiltedLayout
-                applyCameraLayout()
-            }
-            addControl("ROT 0") { windowRotationDegrees = 0f; viewRotation(this@apply); saveCameraLayout() }
             addControl("SAVE") { saveCameraLayout() }
             addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         }
@@ -161,35 +152,24 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         var downY = 0f
         var startX = 0
         var startY = 0
-        var startDistance = 0f
         var startAngle = 0f
         var startRotation = windowRotationDegrees
-        var startWidth = p.width
-        var startHeight = p.height
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX; downY = event.rawY
                     startX = p.x; startY = p.y
-                    startWidth = p.width; startHeight = p.height
                     true
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     if (event.pointerCount >= 2) {
-                        startDistance = distance(event)
                         startAngle = angle(event)
                         startRotation = windowRotationDegrees
-                        startWidth = p.width; startHeight = p.height
                     }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (event.pointerCount >= 2 && startDistance > 0f) {
-                        val factor = (distance(event) / startDistance).coerceIn(0.65f, 2.2f)
-                        val newWidth = (startWidth * factor).toInt().coerceIn(dp(120), dp(420))
-                        val ratio = startHeight.toFloat() / startWidth.toFloat()
-                        p.width = newWidth
-                        p.height = (newWidth * ratio).toInt().coerceIn(dp(80), dp(300))
+                    if (event.pointerCount >= 2) {
                         windowRotationDegrees = normalizeRotation(startRotation + angleDelta(startAngle, angle(event)))
                         viewRotation(view)
                     } else if (event.pointerCount == 1) {
@@ -199,8 +179,8 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                     try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
                     true
                 }
-                MotionEvent.ACTION_POINTER_UP -> { startDistance = 0f; true }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { startDistance = 0f; saveCameraLayout(); true }
+                MotionEvent.ACTION_POINTER_UP -> true
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { saveCameraLayout(); true }
                 else -> true
             }
         }
@@ -221,17 +201,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private fun normalizeRotation(value: Float): Float = ((value % 360f) + 360f) % 360f
 
     private fun viewRotation(view: View) { view.rotation = windowRotationDegrees }
-
-    private fun resizeWindow(direction: Int) {
-        val view = window ?: return
-        val p = params ?: return
-        val maxWidth = (resources.displayMetrics.widthPixels * 0.72f).toInt()
-        val newWidth = (p.width + dp(24) * direction).coerceIn(dp(120), maxWidth)
-        val ratio = p.height.toFloat() / p.width.toFloat()
-        p.width = newWidth
-        p.height = (newWidth * ratio).toInt().coerceIn(dp(80), dp(320))
-        try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
-    }
 
     @Suppress("DEPRECATION")
     private fun windowManagerDefaultDisplayRotation(): Int = wm.defaultDisplay.rotation
@@ -271,7 +240,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         if (cameraLensFacing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT) {
             matrix.postScale(-1f, 1f, cx, cy)
         }
-        if (tiltedLayout) matrix.postRotate(8f, cx, cy)
         view.setTransform(matrix)
     }
 
@@ -283,7 +251,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private fun saveCameraLayout() {
         getSharedPreferences("pbo_face_camera", MODE_PRIVATE).edit()
             .putString("camera_id", selectedCameraId)
-            .putBoolean("tilted_layout", tiltedLayout)
             .putFloat("window_rotation_degrees", windowRotationDegrees)
             .apply()
     }
@@ -299,13 +266,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
             closeCamera()
             if (cameraEnabled) texture?.let { if (it.isAvailable) openFrontCamera() }
         } catch (_: Exception) {}
-    }
-
-    private fun distance(e: MotionEvent): Float {
-        if (e.pointerCount < 2) return 0f
-        val dx = e.getX(0) - e.getX(1)
-        val dy = e.getY(0) - e.getY(1)
-        return kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
