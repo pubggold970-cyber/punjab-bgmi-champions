@@ -38,8 +38,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var closing = false
-    private var cameraEnabled = true
-    private var selectedCameraId: String? = null
     private var windowRotationDegrees = 0f
     // Camera sensor orientation is corrected inside the preview only. The floating
     // window itself is never rotated, so the head/body cannot be turned upside down.
@@ -55,7 +53,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         registerComponentCallbacks(configurationListener)
         val saved = getSharedPreferences("pbo_face_camera", MODE_PRIVATE)
-        selectedCameraId = saved.getString("camera_id", null)
         windowRotationDegrees = saved.getFloat("window_rotation_degrees", 0f)
         createNotification()
     }
@@ -126,11 +123,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                 val mic = Intent(YouTubeLiveService.ACTION_TOGGLE_MIC).setPackage(packageName)
                 sendBroadcast(mic)
             }
-            addControl("CAM") {
-                cameraEnabled = !cameraEnabled
-                if (cameraEnabled) texture?.let { if (it.isAvailable) openFrontCamera() } else closeCamera()
-            }
-            addControl("SRC") { cycleCameraSource() }
             addControl("SAVE") { saveCameraLayout() }
             addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         }
@@ -250,46 +242,22 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
 
     private fun saveCameraLayout() {
         getSharedPreferences("pbo_face_camera", MODE_PRIVATE).edit()
-            .putString("camera_id", selectedCameraId)
             .putFloat("window_rotation_degrees", windowRotationDegrees)
             .apply()
-    }
-
-    private fun cycleCameraSource() {
-        try {
-            val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            val ids = manager.cameraIdList.toList()
-            if (ids.isEmpty()) return
-            val current = ids.indexOf(selectedCameraId).let { if (it < 0) 0 else it }
-            selectedCameraId = ids[(current + 1) % ids.size]
-            saveCameraLayout()
-            closeCamera()
-            if (cameraEnabled) texture?.let { if (it.isAvailable) openFrontCamera() }
-        } catch (_: Exception) {}
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
         openFrontCamera()
     }
 
-    private fun closeCamera() {
-        try { session?.stopRepeating() } catch (_: Exception) {}
-        try { session?.close() } catch (_: Exception) {}
-        try { camera?.close() } catch (_: Exception) {}
-        session = null
-        camera = null
-    }
-
     private fun openFrontCamera() {
-        if (!cameraEnabled || camera != null) return
+        if (camera != null) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
         try {
             val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
             val ids = manager.cameraIdList
-            val id = selectedCameraId?.takeIf { ids.contains(it) }
-                ?: ids.firstOrNull { manager.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT }
+            val id = ids.firstOrNull { manager.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT }
                 ?: ids.firstOrNull() ?: return
-            selectedCameraId = id
             val characteristics = manager.getCameraCharacteristics(id)
             cameraSensorOrientation = characteristics.get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
             cameraLensFacing = characteristics.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING)
