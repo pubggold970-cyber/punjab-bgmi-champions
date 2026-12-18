@@ -29,6 +29,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.hypot
+import kotlin.math.atan2
+import kotlin.math.PI
 
 class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private lateinit var wm: WindowManager
@@ -149,6 +151,8 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         var startWidth = p.width
         var startHeight = p.height
         var startDistance = 0f
+        var startAngle = 0f
+        var startRotation = view.rotation
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -159,6 +163,8 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     if (event.pointerCount >= 2) {
                         startDistance = pointerDistance(event)
+                        startAngle = pointerAngle(event)
+                        startRotation = view.rotation
                         startWidth = p.width
                         startHeight = p.height
                     }
@@ -172,6 +178,10 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                         val newHeight = (startHeight.toFloat() * newWidth / startWidth).toInt()
                         p.width = newWidth
                         p.height = newHeight.coerceIn(dp(150), (resources.displayMetrics.heightPixels * 0.8f).toInt())
+                        var angleDelta = pointerAngle(event) - startAngle
+                        while (angleDelta > 180f) angleDelta -= 360f
+                        while (angleDelta < -180f) angleDelta += 360f
+                        view.rotation = startRotation + angleDelta
                     } else if (event.pointerCount == 1) {
                         p.x = startX + (event.rawX - downX).toInt()
                         p.y = startY + (event.rawY - downY).toInt()
@@ -179,7 +189,15 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                     try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
                     true
                 }
-                MotionEvent.ACTION_POINTER_UP -> { startDistance = 0f; true }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    startDistance = 0f
+                    val remaining = if (event.actionIndex == 0) 1 else 0
+                    downX = event.getRawX(remaining)
+                    downY = event.getRawY(remaining)
+                    startX = p.x
+                    startY = p.y
+                    true
+                }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { saveCameraLayout(); true }
                 else -> true
             }
@@ -189,6 +207,14 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private fun pointerDistance(event: MotionEvent): Float {
         if (event.pointerCount < 2) return 0f
         return hypot(event.getX(1) - event.getX(0), event.getY(1) - event.getY(0))
+    }
+
+    private fun pointerAngle(event: MotionEvent): Float {
+        if (event.pointerCount < 2) return 0f
+        return (atan2(
+            (event.getY(1) - event.getY(0)).toDouble(),
+            (event.getX(1) - event.getX(0)).toDouble()
+        ) * 180.0 / PI).toFloat()
     }
 
     private fun saveCameraLayout() {
