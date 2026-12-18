@@ -4,22 +4,21 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
-import android.content.Context
 import android.content.ComponentCallbacks
-import android.content.res.Configuration
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
-import android.graphics.Matrix
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.os.Build
 import android.os.IBinder
-import android.app.PendingIntent
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.Surface
@@ -29,6 +28,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.hypot
 
 class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private lateinit var wm: WindowManager
@@ -37,14 +37,11 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private var params: WindowManager.LayoutParams? = null
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
-    private var closing = false
-    private var windowRotationDegrees = 0f
-    // Camera sensor orientation is corrected inside the preview only. The floating
-    // window itself is never rotated, so the head/body cannot be turned upside down.
+    private var cameraEnabled = true
     private var cameraSensorOrientation = 0
     private var cameraLensFacing = android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
     private val configurationListener = object : ComponentCallbacks {
-        override fun onConfigurationChanged(newConfig: Configuration) { applyOrientationLock() }
+        override fun onConfigurationChanged(newConfig: Configuration) { texture?.let { updatePreviewTransform(it) } }
         override fun onLowMemory() {}
     }
 
@@ -52,8 +49,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         registerComponentCallbacks(configurationListener)
-        val saved = getSharedPreferences("pbo_face_camera", MODE_PRIVATE)
-        windowRotationDegrees = saved.getFloat("window_rotation_degrees", 0f)
         createNotification()
     }
 
@@ -66,13 +61,12 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         val stopIntent = Intent(this, FaceCameraOverlayService::class.java).setAction(ACTION_STOP)
         val stopPendingIntent = PendingIntent.getService(this, 431, stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0))
-        val notification = if (Build.VERSION.SDK_INT >= 26) {
-            Notification.Builder(this, channelId)
-        } else {
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channelId) else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
-        }.setContentTitle("PBO Face Camera active")
-            .setContentText("Drag to move; use two fingers to rotate the camera frame.")
+        }
+        val notification = builder.setContentTitle("PBO Face Camera active")
+            .setContentText("Drag to move; pinch with two fingers to resize.")
             .setSmallIcon(android.R.drawable.presence_video_online)
             .setOngoing(true)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "STOP FACE CAMERA", stopPendingIntent)
@@ -98,7 +92,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
             setBackgroundColor(0xEE101820.toInt())
             addView(preview, FrameLayout.LayoutParams(-1, -1))
             addView(TextView(this@FaceCameraOverlayService).apply {
-                text = "☰  PBO FACE CAM · DRAG / PINCH"
+                text = "☰  PBO FACE CAM"
                 textSize = 9f
                 setTextColor(0xFFFFFFFF.toInt())
                 setBackgroundColor(0x00000000)
@@ -121,8 +115,16 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                 }, LinearLayout.LayoutParams(0, dp(38), 1f))
             }
             addControl("MIC") {
-                val mic = Intent(YouTubeLiveService.ACTION_TOGGLE_MIC).setPackage(packageName)
-                sendBroadcast(mic)
+                sendBroadcast(Intent(YouTubeLiveService.ACTION_TOGGLE_MIC).setPackage(packageName))
+            }
+            addControl("CAM") {
+                cameraEnabled = !cameraEnabled
+                if (cameraEnabled) {
+                    if (texture?.isAvailable == true) openFrontCamera()
+                } else {
+                    closeCamera()
+                    texture?.setBackgroundColor(0xEE101820.toInt())
+                }
             }
             addControl("SAVE") { saveCameraLayout() }
             addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
@@ -135,18 +137,18 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START; x = dp(18); y = dp(110) }
         params = p
-        attachMoveAndResize(frame, p)
-        viewRotation(frame)
+        attachMoveAndPinchResize(frame, p)
         try { wm.addView(frame, p) } catch (_: Exception) { stopSelf() }
     }
 
-    private fun attachMoveAndResize(view: View, p: WindowManager.LayoutParams) {
+    private fun attachMoveAndPinchResize(view: View, p: WindowManager.LayoutParams) {
         var downX = 0f
         var downY = 0f
         var startX = 0
         var startY = 0
-        var startAngle = 0f
-        var startRotation = windowRotationDegrees
+        var startWidth = p.width
+        var startHeight = p.height
+        var startDistance = 0f
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -156,15 +158,20 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     if (event.pointerCount >= 2) {
-                        startAngle = angle(event)
-                        startRotation = windowRotationDegrees
+                        startDistance = pointerDistance(event)
+                        startWidth = p.width
+                        startHeight = p.height
                     }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (event.pointerCount >= 2) {
-                        windowRotationDegrees = normalizeRotation(startRotation + angleDelta(startAngle, angle(event)))
-                        viewRotation(view)
+                    if (event.pointerCount >= 2 && startDistance > 0f) {
+                        val factor = pointerDistance(event) / startDistance
+                        val maxWidth = (resources.displayMetrics.widthPixels * 0.8f).toInt()
+                        val newWidth = (startWidth * factor).toInt().coerceIn(dp(140), maxWidth.coerceAtLeast(dp(140)))
+                        val newHeight = (startHeight.toFloat() * newWidth / startWidth).toInt()
+                        p.width = newWidth
+                        p.height = newHeight.coerceIn(dp(150), (resources.displayMetrics.heightPixels * 0.8f).toInt())
                     } else if (event.pointerCount == 1) {
                         p.x = startX + (event.rawX - downX).toInt()
                         p.y = startY + (event.rawY - downY).toInt()
@@ -172,87 +179,35 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                     try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
                     true
                 }
-                MotionEvent.ACTION_POINTER_UP -> true
+                MotionEvent.ACTION_POINTER_UP -> { startDistance = 0f; true }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { saveCameraLayout(); true }
                 else -> true
             }
         }
     }
 
-    private fun angle(e: MotionEvent): Float {
-        if (e.pointerCount < 2) return 0f
-        return Math.toDegrees(kotlin.math.atan2((e.getY(1) - e.getY(0)).toDouble(), (e.getX(1) - e.getX(0)).toDouble())).toFloat()
-    }
-
-    private fun angleDelta(from: Float, to: Float): Float {
-        var delta = to - from
-        while (delta > 180f) delta -= 360f
-        while (delta < -180f) delta += 360f
-        return delta
-    }
-
-    private fun normalizeRotation(value: Float): Float = ((value % 360f) + 360f) % 360f
-
-    private fun viewRotation(view: View) { view.rotation = windowRotationDegrees }
-
-    @Suppress("DEPRECATION")
-    private fun windowManagerDefaultDisplayRotation(): Int = wm.defaultDisplay.rotation
-
-    private fun applyOrientationLock() {
-        // Recalculate only the camera image. Never rotate the overlay container.
-        texture?.let { updatePreviewTransform(it) }
-    }
-
-    private fun updatePreviewTransform(view: TextureView) {
-        if (view.width <= 0 || view.height <= 0) return
-        val displayDegrees = when (windowManagerDefaultDisplayRotation()) {
-            Surface.ROTATION_90 -> 90
-            Surface.ROTATION_180 -> 180
-            Surface.ROTATION_270 -> 270
-            else -> 0
-        }
-        // Camera2 preview rotation differs for front and rear lenses. The front
-        // sensor must ADD display rotation; subtracting it made the face preview
-        // swing/tilt when Android changed between portrait and landscape.
-        val rotationDegrees = if (cameraLensFacing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT) {
-            (cameraSensorOrientation + displayDegrees) % 360
-        } else {
-            (cameraSensorOrientation - displayDegrees + 360) % 360
-        }
-        val cx = view.width / 2f
-        val cy = view.height / 2f
-        val matrix = Matrix()
-        matrix.setRotate(rotationDegrees.toFloat(), cx, cy)
-
-        // A quarter-turn swaps width/height; scale the preview to fill its fixed
-        // portrait window without changing the window's orientation or controls.
-        if (rotationDegrees % 180 != 0) {
-            val scale = maxOf(view.width.toFloat() / view.height, view.height.toFloat() / view.width)
-            matrix.postScale(scale, scale, cx, cy)
-        }
-        if (cameraLensFacing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT) {
-            matrix.postScale(-1f, 1f, cx, cy)
-        }
-        view.setTransform(matrix)
-    }
-
-    private fun applyCameraLayout() {
-        texture?.let { updatePreviewTransform(it) }
-        window?.let { view -> params?.let { p -> try { wm.updateViewLayout(view, p) } catch (_: Exception) {} } }
+    private fun pointerDistance(event: MotionEvent): Float {
+        if (event.pointerCount < 2) return 0f
+        return hypot(event.getX(1) - event.getX(0), event.getY(1) - event.getY(0))
     }
 
     private fun saveCameraLayout() {
-        getSharedPreferences("pbo_face_camera", MODE_PRIVATE).edit()
-            .putFloat("window_rotation_degrees", windowRotationDegrees)
-            .apply()
+        params?.let { p ->
+            getSharedPreferences("pbo_face_camera", MODE_PRIVATE).edit()
+                .putInt("window_width", p.width)
+                .putInt("window_height", p.height)
+                .putInt("window_x", p.x)
+                .putInt("window_y", p.y)
+                .apply()
+        }
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-        openFrontCamera()
+        if (cameraEnabled) openFrontCamera()
     }
 
     private fun openFrontCamera() {
-        if (camera != null) return
+        if (camera != null || !cameraEnabled) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
         try {
             val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -266,12 +221,14 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
             texture?.let { updatePreviewTransform(it) }
             manager.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(device: CameraDevice) {
+                    if (!cameraEnabled) { device.close(); return }
                     camera = device
                     val st = texture?.surfaceTexture ?: return
                     st.setDefaultBufferSize(640, 480)
                     val output = Surface(st)
                     device.createCaptureSession(listOf(output), object : CameraCaptureSession.StateCallback() {
                         override fun onConfigured(value: CameraCaptureSession) {
+                            if (!cameraEnabled) { value.close(); return }
                             session = value
                             try {
                                 val request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
@@ -281,17 +238,51 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                                 value.setRepeatingRequest(request, null, null)
                             } catch (_: Exception) {}
                         }
-                        override fun onConfigureFailed(value: CameraCaptureSession) {}
+                        override fun onConfigureFailed(value: CameraCaptureSession) { value.close() }
                     }, null)
                 }
-                override fun onDisconnected(device: CameraDevice) { device.close(); camera = null }
-                override fun onError(device: CameraDevice, error: Int) { device.close(); camera = null }
+                override fun onDisconnected(device: CameraDevice) { device.close(); if (camera === device) camera = null }
+                override fun onError(device: CameraDevice, error: Int) { device.close(); if (camera === device) camera = null }
             }, null)
         } catch (_: SecurityException) { stopSelf() }
         catch (_: Exception) { stopSelf() }
     }
 
-    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) { texture?.let { updatePreviewTransform(it) } }
+    private fun closeCamera() {
+        try { session?.stopRepeating() } catch (_: Exception) {}
+        try { session?.close() } catch (_: Exception) {}
+        try { camera?.close() } catch (_: Exception) {}
+        session = null
+        camera = null
+    }
+
+    private fun updatePreviewTransform(view: TextureView) {
+        if (view.width <= 0 || view.height <= 0) return
+        val displayDegrees = when (wm.defaultDisplay.rotation) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+        val rotationDegrees = if (cameraLensFacing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT)
+            (cameraSensorOrientation + displayDegrees) % 360
+        else (cameraSensorOrientation - displayDegrees + 360) % 360
+        val cx = view.width / 2f
+        val cy = view.height / 2f
+        val matrix = android.graphics.Matrix().apply {
+            setRotate(rotationDegrees.toFloat(), cx, cy)
+            if (rotationDegrees % 180 != 0) {
+                val scale = maxOf(view.width.toFloat() / view.height, view.height.toFloat() / view.width)
+                postScale(scale, scale, cx, cy)
+            }
+            if (cameraLensFacing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT) postScale(-1f, 1f, cx, cy)
+        }
+        view.setTransform(matrix)
+    }
+
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+        texture?.let { updatePreviewTransform(it) }
+    }
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
 
@@ -303,12 +294,8 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     }
 
     override fun onDestroy() {
-        closing = true
         unregisterComponentCallbacks(configurationListener)
-        try { session?.stopRepeating() } catch (_: Exception) {}
-        try { session?.close() } catch (_: Exception) {}
-        try { camera?.close() } catch (_: Exception) {}
-        session = null; camera = null
+        closeCamera()
         window?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         window = null
         super.onDestroy()
