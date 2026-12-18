@@ -21,14 +21,14 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11.1'
       - name: Build PBO debug APK
         run: gradle -p pbo-android-app :app:assembleDebug
       - name: Upload PBO APK
         uses: actions/upload-artifact@v4
         with:
-          name: PBO-android-debug
+          name: PBO-android-api36-debug
           path: pbo-android-app/app/build/outputs/apk/debug/app-debug.apk
