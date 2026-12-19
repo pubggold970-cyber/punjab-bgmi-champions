@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#071321">
+<title>Punjab BGMI Champions · Combined Live Stream Overlay</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;min-height:100%;background:transparent;color:#fff;font-family:Arial,system-ui,sans-serif}
+.scene{width:100%;min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,28vw);gap:12px;padding:12px;pointer-events:none}
+.game-area{min-width:0;min-height:70vh;position:relative;border:1px dashed rgba(243,189,77,.55);border-radius:12px;background:rgba(4,12,22,.10);display:flex;align-items:flex-end;justify-content:flex-start}
+.game-label{margin:12px;padding:8px 12px;border-radius:7px;background:rgba(5,15,27,.72);color:#f3bd4d;font-size:12px;font-weight:800;letter-spacing:1px;text-shadow:0 1px 3px #000}
+.side{align-self:start;width:100%;background:rgba(7,13,24,.91);border:2px solid #e4ad3d;border-radius:12px;overflow:hidden;box-shadow:0 6px 24px #0008}
+.head{padding:12px;background:linear-gradient(90deg,#172943,#101a2c);border-bottom:1px solid #876323}
+.kicker{font-size:10px;letter-spacing:2px;color:#f3bd4d;font-weight:900}
+.title{font-size:clamp(15px,1.8vw,22px);font-weight:950;margin-top:4px}
+.sub{font-size:9px;color:#b7c2d2;margin-top:4px;letter-spacing:.8px}
+.stats{display:flex;gap:6px;padding:8px 9px;background:#0c192a}
+.stat{flex:1;text-align:center;border:1px solid #30445f;border-radius:6px;padding:5px 2px}
+.stat b{display:block;color:#f3bd4d;font-size:16px}
+.stat span{display:block;color:#b7c2d2;font-size:8px;letter-spacing:.4px}
+.cols,.team{display:grid;grid-template-columns:27px minmax(0,1fr) 34px 39px;gap:4px;align-items:center}
+.cols{padding:7px 9px;color:#f3bd4d;font-size:9px;font-weight:900;letter-spacing:.6px;background:#152943}
+.team{padding:6px 9px;border-top:1px solid #ffffff16;font-size:11px;min-height:29px}
+.team:nth-child(even){background:#ffffff09}
+.rank{font-weight:950;color:#f3bd4d}
+.name{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.num{text-align:right;font-variant-numeric:tabular-nums;font-weight:850}
+.pts{color:#f3bd4d}
+.foot{padding:8px 9px;color:#aab6c8;font-size:9px;border-top:1px solid #ffffff18;display:flex;justify-content:space-between;gap:6px}
+.status{color:#8de5ae}
+@media(max-width:700px){.scene{grid-template-columns:minmax(0,1fr) minmax(205px,36vw);gap:6px;padding:5px}.side{border-width:1px}.head{padding:8px}.title{font-size:14px}.sub{font-size:7px}.stats{padding:5px;gap:3px}.stat{padding:3px 1px}.stat b{font-size:12px}.stat span{font-size:6px}.cols,.team{grid-template-columns:20px minmax(0,1fr) 25px 29px;gap:3px;padding-left:5px;padding-right:5px}.cols{font-size:7px}.team{font-size:8px;min-height:23px;padding-top:4px;padding-bottom:4px}.foot{font-size:7px;padding:5px}.game-area{min-height:55vh}.game-label{font-size:8px;margin:5px;padding:5px}}
+@media(max-width:430px){.scene{grid-template-columns:minmax(0,1fr) 44vw}.team{font-size:7px}.cols{font-size:6px}.rank{font-size:8px}.name{font-size:7px}}
+</style>
+</head>
+<body>
+<div class="scene">
+ <section class="game-area" aria-label="Gameplay source area">
+  <div class="game-label">BGMI GAMEPLAY · ADD GAME CAPTURE AS BACKGROUND SOURCE</div>
+ </section>
+ <aside class="side">
+  <header class="head">
+   <div class="kicker">PUNJAB ESPORTS · LIVE</div>
+   <div class="title">PUNJAB BGMI CHAMPIONS</div>
+   <div class="sub" id="matchLabel">LIVE MATCH · CONNECTING</div>
+  </header>
+  <div class="stats">
+   <div class="stat"><b id="kills">0</b><span>TOTAL KILLS</span></div>
+   <div class="stat"><b id="teams">0/16</b><span>TEAMS</span></div>
+   <div class="stat"><b id="active">0</b><span>ACTIVE</span></div>
+  </div>
+  <div class="cols"><span>#</span><span>TEAM</span><span style="text-align:right">K</span><span style="text-align:right">PTS</span></div>
+  <div id="board"><div class="team"><span>—</span><span class="name">Waiting for live teams…</span><span></span><span></span></div></div>
+  <div class="foot"><span class="status" id="status">CONNECTING</span><span>1 KILL = 1 POINT</span></div>
+ </aside>
+</div>
+<script>
+const API='https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbcc-public-board';
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function load(){
+ try{
+  const r=await fetch(API,{cache:'no-store'});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const d=await r.json();
+  if(!d.ok||!Array.isArray(d.teams))throw new Error(d.error||'No team data');
+  const live=d.match?.status==='live';
+  const rows=d.teams.slice().sort((a,b)=>Number(b.points??b.kills??0)-Number(a.points??a.kills??0)||Number(b.kills||0)-Number(a.kills||0)||Number(a.team_no)-Number(b.team_no));
+  const shown=rows.slice(0,16);
+  $('matchLabel').textContent=live?'LIVE MATCH · '+(d.match?.map_name||'BGMI'): 'TOURNAMENT · WAITING FOR LIVE MATCH';
+  $('kills').textContent=live?shown.reduce((n,t)=>n+Number(t.kills||0),0):'0';
+  $('teams').textContent=shown.length+'/16';
+  $('active').textContent=live?shown.filter(t=>!t.eliminated).length:shown.length;
+  $('board').innerHTML=shown.map((t,i)=>{
+   const name=live?(t.team_name||('Team '+String(t.team_no).padStart(2,'0'))):('Team '+String(i+1).padStart(2,'0'));
+   const k=live?Number(t.kills||0):0, p=live?Number(t.points??t.kills??0):0;
+   return '<div class="team"><span class="rank">'+String(i+1).padStart(2,'0')+'</span><span class="name" title="'+esc(name)+'">'+esc(name)+'</span><span class="num">'+k+'</span><span class="num pts">'+p+'</span></div>';
+  }).join('')||'<div class="team"><span>—</span><span class="name">No teams added yet</span><span>0</span><span>0</span></div>';
+  $('status').textContent=live?'LIVE · UPDATED':'WAITING FOR MATCH';
+ }catch(e){$('status').textContent='CONNECTION ISSUE';$('matchLabel').textContent='PBC · RECONNECTING'}
+}
+load();setInterval(()=>{if(!document.hidden)load()},3000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+</script>
+</body>
+</html>
