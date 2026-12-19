@@ -54,12 +54,18 @@ async function authRequest(action){
  if(action==='login'&&!/^[A-Z0-9]{10,16}$/.test(code))return msg('ਸਹੀ Organizer Code ਲਿਖੋ।');
  msg('ਸੁਰੱਖਿਅਤ Login ਹੋ ਰਿਹਾ ਹੈ…');
  try{
-  const response=await fetch(SUPABASE_URL+'/functions/v1/pbo-organizer-auth',{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY},body:JSON.stringify({action,pin,code,name})});
-  const result=await response.json();if(!response.ok)throw new Error(result.error||'Login ਨਹੀਂ ਹੋ ਸਕਿਆ।');
-  const saved=await db.auth.setSession({access_token:result.session.access_token,refresh_token:result.session.refresh_token});
+  let result,saved;
+  if(action==='register'){
+   const response=await fetch(SUPABASE_URL+'/functions/v1/pbo-organizer-auth',{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY},body:JSON.stringify({action,pin,name})});
+   result=await response.json();if(!response.ok)throw new Error(result.error||'Account ਨਹੀਂ ਬਣਿਆ।');
+   saved=await db.auth.setSession({access_token:result.session.access_token,refresh_token:result.session.refresh_token});
+  }else{
+   const email='pbo-'+code.toLowerCase()+'@organizer.invalid';
+   saved=await db.auth.signInWithPassword({email,password:pin});
+  }
   if(saved.error)throw saved.error;
   user=saved.data.user;$('authPanel').classList.add('hidden');$('appArea').classList.remove('hidden');
-  if(result.organizer_code){$('newCode').classList.remove('hidden');$('newCode').innerHTML='<b>ਤੁਹਾਡਾ Organizer Code: '+esc(result.organizer_code)+'</b><p>ਇਸ Code ਨੂੰ ਹੁਣੇ ਕਾਪੀ ਕਰਕੇ ਸੰਭਾਲੋ। ਇਹ ਦੂਜੇ ਫੋਨ 'ਤੇ Login ਲਈ ਲੋੜੀਂਦਾ ਹੈ।</p><button id="copyOrgCode" class="secondary">Code Copy ਕਰੋ</button>';$('copyOrgCode').onclick=()=>navigator.clipboard.writeText(result.organizer_code);}
+  if(result&&result.organizer_code){$('newCode').classList.remove('hidden');$('newCode').innerHTML='<b>ਤੁਹਾਡਾ Organizer Code: '+esc(result.organizer_code)+'</b><p>ਇਸ Code ਨੂੰ ਹੁਣੇ ਕਾਪੀ ਕਰਕੇ ਸੰਭਾਲੋ। ਇਹ ਦੂਜੇ ਫੋਨ 'ਤੇ Login ਲਈ ਲੋੜੀਂਦਾ ਹੈ।</p><button id="copyOrgCode" class="secondary">Code Copy ਕਰੋ</button>';$('copyOrgCode').onclick=()=>navigator.clipboard.writeText(result.organizer_code);}
   msg('Login ਸਫਲ। ਤੁਹਾਡਾ private workspace ਖੁੱਲ੍ਹ ਗਿਆ ਹੈ।');await loadTournaments();
  }catch(e){msg(e.message||'ਕੋਈ ਗਲਤੀ ਆਈ।');}
 }
