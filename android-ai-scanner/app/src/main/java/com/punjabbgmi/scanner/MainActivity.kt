@@ -364,6 +364,7 @@ class MainActivity : Activity() {
         layout.addView(note)
         setContentView(ScrollView(this).apply { addView(layout) })
         receiveCloudSyncIntent(intent)
+        receiveLiveControlIntent(intent)
 
         // Start the permission flow automatically when the app opens. Android still
         // requires the user to approve screen sharing for each capture session.
@@ -442,10 +443,26 @@ class MainActivity : Activity() {
         if (::status.isInitialized) status.text = "Cloud Sync connected automatically. No manual key entry needed."
     }
 
+    private fun receiveLiveControlIntent(source: Intent?) {
+        val data = source?.data ?: return
+        if (data.scheme != "pbccscanner" || data.host != "live") return
+        when (data.path?.trim('/')) {
+            "start" -> {
+                status.text = "PBO Live Studio: preparing YouTube Live. Approve Android screen sharing when asked."
+                startYouTubeLive()
+            }
+            "stop" -> {
+                stopService(Intent(this, YouTubeLiveService::class.java).setAction(YouTubeLiveService.ACTION_STOP))
+                status.text = "PBO Live Studio: YouTube Live stopped."
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         receiveCloudSyncIntent(intent)
+        receiveLiveControlIntent(intent)
     }
 
     private fun requestScreenCapture(manager: MediaProjectionManager) {
