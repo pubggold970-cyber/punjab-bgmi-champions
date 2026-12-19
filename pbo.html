@@ -11,7 +11,15 @@
 <body><main class="wrap">
 <header class="hero"><div class="small">FREE BGMI TOURNAMENT ORGANIZER</div><h1>PBO LIVE STUDIO</h1><p>ਆਪਣਾ Tournament ਬਣਾਓ • Teams ਜੋੜੋ • Points ਸੰਭਾਲੋ</p></header>
 <div id="status">PBO ਨਾਲ ਜੁੜ ਰਿਹਾ ਹੈ…</div>
-<section class="panel"><h2>ਤੁਹਾਡੇ Tournaments</h2><div class="row"><input id="tname" placeholder="Tournament ਦਾ ਨਾਮ"><button id="createT">+ Create Tournament</button></div><div id="tournaments"></div></section>
+<section id="authPanel" class="panel">
+<h2>Organizer Login / ਨਵਾਂ Organizer</h2>
+<p class="small">ਆਪਣਾ 6-ਅੰਕਾਂ ਦਾ PIN ਬਣਾਓ। ਪਹਿਲੀ ਵਾਰ ਮਿਲਣ ਵਾਲਾ Organizer Code ਸੰਭਾਲ ਕੇ ਰੱਖੋ—ਦੂਜੇ ਫੋਨ 'ਤੇ Code + PIN ਨਾਲ Login ਹੋਵੇਗਾ।</p>
+<div class="row"><input id="orgName" maxlength="60" placeholder="Organizer ਦਾ ਨਾਮ"><input id="orgPin" inputmode="numeric" maxlength="6" type="password" placeholder="6-digit PIN"></div>
+<div class="row" style="margin-top:9px"><input id="orgCode" maxlength="16" placeholder="Organizer Code (ਪੁਰਾਣੇ account ਲਈ)"><button id="registerOrg">ਨਵਾਂ Account ਬਣਾਓ</button><button id="loginOrg" class="secondary">Login</button></div>
+<div id="newCode" class="item hidden"></div>
+</section>
+<div id="appArea" class="hidden">
+<div class="row" style="justify-content:flex-end"><button id="logoutOrg" class="secondary">Logout</button></div>\n<section class="panel"><h2>ਤੁਹਾਡੇ Tournaments</h2><div class="row"><input id="tname" placeholder="Tournament ਦਾ ਨਾਮ"><button id="createT">+ Create Tournament</button></div><div id="tournaments"></div></section>
 <section id="workspace" class="hidden">
 <div class="panel"><div class="row" style="justify-content:space-between;align-items:center"><h2 id="activeName">Tournament</h2><button id="back" class="secondary">ਸਾਰੇ Tournaments</button></div><div class="small">ਇਹ workspace ਇਸ device ਦੇ ਆਪਣੇ private session ਨਾਲ ਜੁੜਿਆ ਹੈ।</div></div>
 <div class="grid">
@@ -23,7 +31,7 @@
 <section class="panel"><h2>Leaderboard</h2><div id="leaderboard"></div></section>
 <section class="panel"><h2>Public Leaderboard Share</h2><button id="makePublic" class="secondary">Public link ਬਣਾਓ</button><div id="publicLink" class="small"></div></section>
 </section>
-<footer class="small" style="text-align:center;padding:20px">PBO • Free Organizer Workspace</footer>
+</div><footer class="small" style="text-align:center;padding:20px">PBO • Free Organizer Workspace</footer>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -35,10 +43,29 @@ const $=id=>document.getElementById(id);
 const msg=s=>$('status').textContent=s;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function init(){
- let {data:{session},error}=await db.auth.getSession();
- if(!session){const r=await db.auth.signInAnonymously();if(r.error){msg('PBO setup pending: Supabase ਵਿੱਚ Anonymous Sign-Ins enable ਕਰਨੇ ਬਾਕੀ ਹਨ. '+r.error.message);return;}session=r.data.session;}
- user=session.user;msg('ਤੁਹਾਡਾ private PBO workspace ਤਿਆਰ ਹੈ।');await loadTournaments();
+ const {data:{session}}=await db.auth.getSession();
+ if(session){user=session.user;$('authPanel').classList.add('hidden');$('appArea').classList.remove('hidden');msg('ਤੁਹਾਡਾ private PBO workspace ਤਿਆਰ ਹੈ।');await loadTournaments();}
+ else{msg('ਆਪਣੇ Organizer Code ਅਤੇ PIN ਨਾਲ Login ਕਰੋ ਜਾਂ ਨਵਾਂ account ਬਣਾਓ।');}
 }
+async function authRequest(action){
+ const pin=$('orgPin').value.trim(),code=$('orgCode').value.trim().toUpperCase(),name=$('orgName').value.trim();
+ if(!/^\\d{6}$/.test(pin))return msg('PIN ਬਿਲਕੁਲ 6 ਅੰਕਾਂ ਦਾ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ।');
+ if(action==='register'&&!name)return msg('Organizer ਦਾ ਨਾਮ ਲਿਖੋ।');
+ if(action==='login'&&!/^[A-Z0-9]{10,16}$/.test(code))return msg('ਸਹੀ Organizer Code ਲਿਖੋ।');
+ msg('ਸੁਰੱਖਿਅਤ Login ਹੋ ਰਿਹਾ ਹੈ…');
+ try{
+  const response=await fetch(SUPABASE_URL+'/functions/v1/pbo-organizer-auth',{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY},body:JSON.stringify({action,pin,code,name})});
+  const result=await response.json();if(!response.ok)throw new Error(result.error||'Login ਨਹੀਂ ਹੋ ਸਕਿਆ।');
+  const saved=await db.auth.setSession({access_token:result.session.access_token,refresh_token:result.session.refresh_token});
+  if(saved.error)throw saved.error;
+  user=saved.data.user;$('authPanel').classList.add('hidden');$('appArea').classList.remove('hidden');
+  if(result.organizer_code){$('newCode').classList.remove('hidden');$('newCode').innerHTML='<b>ਤੁਹਾਡਾ Organizer Code: '+esc(result.organizer_code)+'</b><p>ਇਸ Code ਨੂੰ ਹੁਣੇ ਕਾਪੀ ਕਰਕੇ ਸੰਭਾਲੋ। ਇਹ ਦੂਜੇ ਫੋਨ 'ਤੇ Login ਲਈ ਲੋੜੀਂਦਾ ਹੈ।</p><button id="copyOrgCode" class="secondary">Code Copy ਕਰੋ</button>';$('copyOrgCode').onclick=()=>navigator.clipboard.writeText(result.organizer_code);}
+  msg('Login ਸਫਲ। ਤੁਹਾਡਾ private workspace ਖੁੱਲ੍ਹ ਗਿਆ ਹੈ।');await loadTournaments();
+ }catch(e){msg(e.message||'ਕੋਈ ਗਲਤੀ ਆਈ।');}
+}
+$('registerOrg').onclick=()=>authRequest('register');
+$('loginOrg').onclick=()=>authRequest('login');
+$('logoutOrg').onclick=async()=>{await db.auth.signOut();user=null;active=null;$('appArea').classList.add('hidden');$('authPanel').classList.remove('hidden');$('workspace').classList.add('hidden');$('newCode').classList.add('hidden');$('orgPin').value='';msg('ਤੁਸੀਂ Logout ਹੋ ਗਏ ਹੋ।');};
 async function loadTournaments(){
  const {data,error}=await db.from('tournaments').select('*').order('created_at',{ascending:false});
  if(error){msg(error.message);return;}
