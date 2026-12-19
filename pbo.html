@@ -82,8 +82,10 @@ $('saveScore').onclick=async()=>{
  const match_id=$('scoreMatch').value,team_id=$('scoreTeam').value,kills=Math.max(0,Number($('kills').value)||0),placement=Number($('placement').value)||null;
  if(!match_id||!team_id)return msg('ਪਹਿਲਾਂ Match ਅਤੇ Team ਬਣਾਓ।');
  const pts=({1:10,2:6,3:5,4:4,5:3,6:2,7:1})[placement]||0;
- const {error}=await db.from('team_match_results').upsert({tournament_id:active.id,match_id,team_id,kills,placement,placement_points:pts},{onConflict:'match_id,team_id'});
- if(error)return msg(error.message);msg('Score save ਹੋ ਗਿਆ।');await refresh();
+ const existing=await db.from('team_match_results').select('id').eq('match_id',match_id).eq('team_id',team_id).maybeSingle();if(existing.error)return msg(existing.error.message);
+ const payload={tournament_id:active.id,match_id,team_id,kills,placement,placement_points:pts};
+ const saved=existing.data?await db.from('team_match_results').update(payload).eq('id',existing.data.id):await db.from('team_match_results').insert(payload);
+ if(saved.error)return msg(saved.error.message);msg('Score save ਹੋ ਗਿਆ।');await refresh();
 };
 $('makePublic').onclick=async()=>{
  let slug=active.public_slug;if(!slug)slug='pbo-'+crypto.randomUUID().replace(/-/g,'').slice(0,12);
