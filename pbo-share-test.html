@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#091426">
+<title>PBO Live Studio — Free Tournament Organizer</title>
+<meta name="description" content="Create and manage BGMI tournaments, teams, matches and leaderboards with PBO Live Studio.">
+<style>
+:root{color-scheme:dark;--bg:#07111f;--panel:#101f32;--line:#263d59;--gold:#f2b844;--muted:#a9b9ce;--white:#f5f8fc}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -15%,#203b5c 0,#0b1a2d 42%,#050b14 100%);color:var(--white);font:16px/1.5 system-ui,-apple-system,Segoe UI,Arial}
+a{color:inherit;text-decoration:none}.wrap{width:min(1040px,100%);margin:auto;padding:22px}
+nav{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 0 30px}.brand{display:flex;align-items:center;gap:11px;font-weight:850;letter-spacing:.04em}.mark{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:linear-gradient(145deg,#ffd77a,#d89120);color:#101827;font-size:25px;font-weight:950;box-shadow:0 8px 24px #0005}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.16em}.navtag{border:1px solid #3a506b;border-radius:999px;padding:7px 12px;color:#d9e3f0;font-size:12px}
+.hero{text-align:center;padding:40px 10px 32px}.eyebrow{color:var(--gold);font-size:12px;font-weight:800;letter-spacing:.19em}.hero h1{font-size:clamp(36px,7vw,64px);line-height:1.05;letter-spacing:-.045em;margin:14px 0}.hero h1 span{color:var(--gold)}.hero p{max-width:610px;margin:0 auto;color:var(--muted);font-size:17px}
+.actions{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin:26px 0 12px}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border-radius:12px;font-weight:850;border:1px solid transparent}.primary{background:linear-gradient(135deg,#ffd477,#e5a32e);color:#17130b;box-shadow:0 8px 26px #d9942b30}.secondary{border-color:#405671;background:#12243a;color:#f2f6fb}.note{font-size:12px;color:#91a5bc}
+.preview{max-width:790px;margin:36px auto 0;padding:17px;background:#0c1a2c;border:1px solid #2c4563;border-radius:20px;box-shadow:0 25px 70px #0006}.previewtop{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:3px 3px 14px;color:#c7d5e6;font-size:12px}.live{color:#85d5a4}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.stat{background:#12253b;border:1px solid #2b425d;border-radius:13px;padding:16px;text-align:left}.stat strong{display:block;color:var(--gold);font-size:23px}.stat span{font-size:11px;color:var(--muted)}
+.section{padding:45px 0 10px}.section h2{text-align:center;font-size:25px;margin:0 0 8px}.sub{text-align:center;color:var(--muted);margin:0 0 22px}.features{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.feature{background:linear-gradient(160deg,#132740,#0d1b2e);border:1px solid var(--line);border-radius:15px;padding:18px}.feature b{display:block;margin:8px 0 4px}.feature p{margin:0;color:var(--muted);font-size:13px}.ico{font-size:22px}
+footer{border-top:1px solid #26394f;margin-top:44px;padding:20px 0 8px;text-align:center;color:#8499b1;font-size:12px}
+@media(max-width:650px){.wrap{padding:16px}.hero{padding-top:25px}.features{grid-template-columns:1fr}.stats{grid-template-columns:1fr}.stat{padding:12px}.preview{margin-top:24px}.navtag{font-size:10px}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<nav><a class="brand" href="./pbo-share-test.html"><span class="mark">P</span><span>PBO LIVE STUDIO<small>TOURNAMENT MANAGEMENT</small></span></a><span class="navtag">FREE ORGANIZER WORKSPACE</span></nav>
+<section class="hero">
+<div class="eyebrow">BUILT FOR BGMI ORGANIZERS</div>
+<h1>Your Tournament.<br><span>Your Platform.</span></h1>
+<p>Create tournaments, manage teams and players, record match scores and share a public leaderboard — all in one mobile-friendly workspace.</p>
+<div class="actions"><a class="btn primary" href="./pbo.html">Open PBO Workspace&nbsp; →</a><button class="btn secondary" id="shareBtn" type="button">Share PBO</button></div>
+<div class="note">Free to get started · Works in your mobile browser</div>
+<div class="preview"><div class="previewtop"><b>PBO ORGANIZER DASHBOARD</b><span class="live">● WORKSPACE</span></div><div class="stats"><div class="stat"><strong>01</strong><span>CREATE TOURNAMENTS</span></div><div class="stat"><strong>02</strong><span>MANAGE TEAMS & PLAYERS</span></div><div class="stat"><strong>03</strong><span>TRACK MATCH POINTS</span></div></div></div>
+</section>
+<section class="section"><h2>Everything in one workspace</h2><p class="sub">Simple tools to run your tournament from your phone.</p><div class="features">
+<article class="feature"><span class="ico">🏆</span><b>Tournament Workspace</b><p>Create and manage your own tournaments.</p></article>
+<article class="feature"><span class="ico">👥</span><b>Teams & Players</b><p>Add teams and assign players to each team.</p></article>
+<article class="feature"><span class="ico">🎯</span><b>Match Scoring</b><p>Record kills and placement points for matches.</p></article>
+<article class="feature"><span class="ico">📊</span><b>Leaderboard</b><p>View team rankings based on total points.</p></article>
+<article class="feature"><span class="ico">🔗</span><b>Public Sharing</b><p>Create a read-only leaderboard link for viewers.</p></article>
+<article class="feature"><span class="ico">📱</span><b>Mobile Friendly</b><p>Open the organizer workspace in a phone browser.</p></article>
+</div></section>
+<div class="actions"><a class="btn primary" href="./pbo.html">Get Started — Free&nbsp; →</a></div>
+<footer>PBO LIVE STUDIO · Professional BGMI Tournament Organizer</footer>
+</main>
+<script>
+const shareBtn=document.getElementById('shareBtn');
+shareBtn.addEventListener('click',async()=>{
+ const data={title:'PBO Live Studio',text:'Create and manage your BGMI tournaments with PBO Live Studio.',url:location.href};
+ try{if(navigator.share){await navigator.share(data);}else if(navigator.clipboard){await navigator.clipboard.writeText(location.href);shareBtn.textContent='Link Copied ✓';}else{prompt('Copy this PBO link:',location.href);}}catch(e){}
+});
+</script>
+</body></html>
