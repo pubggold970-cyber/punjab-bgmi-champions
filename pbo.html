@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="pa">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PBO Live Studio</title>
+<meta name="description" content="Free BGMI tournament organizer workspace">
+<style>
+:root{color-scheme:dark;--bg:#07111f;--panel:#101f32;--line:#29415e;--gold:#f4bd4b;--muted:#a8b8cc}*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#0c1d31,#050b14);color:#f4f7fb;font:15px system-ui,Arial}.wrap{max-width:900px;margin:auto;padding:18px}.hero{text-align:center;padding:20px 8px}.hero h1{margin:8px 0;color:var(--gold);font-size:34px}.hero p,.muted{color:var(--muted)}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0}.row{display:flex;gap:9px;flex-wrap:wrap}input,select,button{font:inherit;border-radius:10px;padding:11px;border:1px solid var(--line);background:#091626;color:#fff;min-width:0}input,select{flex:1}button{background:#e8ae39;color:#15100a;border:0;font-weight:800;cursor:pointer}.secondary{background:#20354e;color:#fff}.danger{background:#6d2931;color:white}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.item{background:#0a1727;border:1px solid var(--line);padding:12px;border-radius:12px;margin:7px 0}.item b{color:var(--gold)}h2{margin:0 0 12px;font-size:19px}.hidden{display:none}.small{font-size:12px;color:var(--muted)}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px;border-bottom:1px solid var(--line)}#status{padding:10px;border-radius:10px;background:#14283d;color:#c7d8ea;margin:10px 0;white-space:pre-wrap}
+</style>
+</head>
+<body><main class="wrap">
+<header class="hero"><div class="small">FREE BGMI TOURNAMENT ORGANIZER</div><h1>PBO LIVE STUDIO</h1><p>ਆਪਣਾ Tournament ਬਣਾਓ • Teams ਜੋੜੋ • Points ਸੰਭਾਲੋ</p></header>
+<div id="status">PBO ਨਾਲ ਜੁੜ ਰਿਹਾ ਹੈ…</div>
+<section class="panel"><h2>ਤੁਹਾਡੇ Tournaments</h2><div class="row"><input id="tname" placeholder="Tournament ਦਾ ਨਾਮ"><button id="createT">+ Create Tournament</button></div><div id="tournaments"></div></section>
+<section id="workspace" class="hidden">
+<div class="panel"><div class="row" style="justify-content:space-between;align-items:center"><h2 id="activeName">Tournament</h2><button id="back" class="secondary">ਸਾਰੇ Tournaments</button></div><div class="small">ਇਹ workspace ਇਸ device ਦੇ ਆਪਣੇ private session ਨਾਲ ਜੁੜਿਆ ਹੈ।</div></div>
+<div class="grid">
+<section class="panel"><h2>Teams ਜੋੜੋ</h2><div class="row"><input id="teamName" placeholder="Team name"><button id="addTeam">Add</button></div><div id="teams"></div></section>
+<section class="panel"><h2>Players ਜੋੜੋ</h2><select id="playerTeam"></select><div class="row"><input id="playerName" placeholder="Player name"><button id="addPlayer">Add</button></div><div id="players"></div></section>
+<section class="panel"><h2>Match ਬਣਾਓ</h2><div class="row"><input id="matchName" placeholder="Match name"><input id="mapName" placeholder="Map"></div><button id="addMatch">Create Match</button><div id="matches"></div></section>
+<section class="panel"><h2>Match Points</h2><select id="scoreMatch"></select><select id="scoreTeam"></select><div class="row"><input id="placement" type="number" min="1" placeholder="Position"><input id="kills" type="number" min="0" value="0" placeholder="Kills"></div><button id="saveScore">Save Score</button><p class="small">1 Kill = 1 point | Placement: 1st 10, 2nd 6, 3rd 5, 4th 4, 5th 3, 6th 2, 7th 1</p></section>
+</div>
+<section class="panel"><h2>Leaderboard</h2><div id="leaderboard"></div></section>
+<section class="panel"><h2>Public Leaderboard Share</h2><button id="makePublic" class="secondary">Public link ਬਣਾਓ</button><div id="publicLink" class="small"></div></section>
+</section>
+<footer class="small" style="text-align:center;padding:20px">PBO • Free Organizer Workspace</footer>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPABASE_URL='https://aosecvppbvktvcbskojq.supabase.co';
+const SUPABASE_KEY='sb_publishable_oiaJ9dtn28vLwQsRui965w_SbewFPwI';
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+let user=null,active=null,teams=[],matches=[];
+const $=id=>document.getElementById(id);
+const msg=s=>$('status').textContent=s;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function init(){
+ let {data:{session},error}=await db.auth.getSession();
+ if(!session){const r=await db.auth.signInAnonymously();if(r.error){msg('PBO setup pending: Supabase ਵਿੱਚ Anonymous Sign-Ins enable ਕਰਨੇ ਬਾਕੀ ਹਨ. '+r.error.message);return;}session=r.data.session;}
+ user=session.user;msg('ਤੁਹਾਡਾ private PBO workspace ਤਿਆਰ ਹੈ।');await loadTournaments();
+}
+async function loadTournaments(){
+ const {data,error}=await db.from('tournaments').select('*').order('created_at',{ascending:false});
+ if(error){msg(error.message);return;}
+ $('tournaments').innerHTML=(data||[]).map(t=>'<div class="item row" style="justify-content:space-between"><span><b>'+esc(t.name)+'</b><div class="small">'+esc(t.status)+'</div></span><button class="openT" data-id="'+t.id+'">Open</button></div>').join('')||'<p class="muted">ਹਾਲੇ ਕੋਈ Tournament ਨਹੀਂ।</p>';
+ document.querySelectorAll('.openT').forEach(b=>b.onclick=()=>openTournament(b.dataset.id));
+}
+$('createT').onclick=async()=>{
+ const name=$('tname').value.trim();if(!name)return msg('Tournament ਦਾ ਨਾਮ ਲਿਖੋ।');
+ const {data,error}=await db.from('tournaments').insert({name,owner_id:user.id}).select().single();
+ if(error)return msg(error.message);$('tname').value='';await loadTournaments();await openTournament(data.id);
+};
+async function openTournament(id){
+ const {data,error}=await db.from('tournaments').select('*').eq('id',id).single();if(error)return msg(error.message);
+ active=data;$('activeName').textContent=data.name;$('workspace').classList.remove('hidden');await refresh();
+}
+$('back').onclick=()=>{$('workspace').classList.add('hidden');active=null;};
+async function refresh(){
+ const [tr,mr,rr,pr]=await Promise.all([
+ db.from('teams').select('*').eq('tournament_id',active.id).order('sort_order'),
+ db.from('matches').select('*').eq('tournament_id',active.id).order('match_number'),
+ db.from('team_match_results').select('team_id,kills,placement_points,total_points').eq('tournament_id',active.id),
+ db.from('players').select('id,name,team_id,game_uid').eq('tournament_id',active.id)
+ ]);
+ if(tr.error||mr.error||rr.error||pr.error)return msg([tr.error,mr.error,rr.error,pr.error].filter(Boolean).map(e=>e.message).join('\n'));
+ teams=tr.data||[];matches=mr.data||[];
+ $('teams').innerHTML=teams.map(t=>'<div class="item">'+esc(t.name)+'</div>').join('')||'<p class="muted">No teams yet</p>';
+ $('playerTeam').innerHTML=teams.map(t=>'<option value="'+t.id+'">'+esc(t.name)+'</option>').join('');
+ $('scoreTeam').innerHTML=teams.map(t=>'<option value="'+t.id+'">'+esc(t.name)+'</option>').join('');
+ $('scoreMatch').innerHTML=matches.map(m=>'<option value="'+m.id+'">'+esc(m.name||('Match '+m.match_number))+'</option>').join('');
+ $('matches').innerHTML=matches.map(m=>'<div class="item">'+esc(m.name||('Match '+m.match_number))+' · '+esc(m.map_name||'Map not set')+'</div>').join('')||'<p class="muted">No matches yet</p>';
+ $('players').innerHTML=(pr.data||[]).map(p=>'<div class="item">'+esc(p.name)+' <span class="small">· '+esc(teams.find(t=>t.id===p.team_id)?.name||'')+'</span></div>').join('');
+ const totals={};teams.forEach(t=>totals[t.id]={name:t.name,kills:0,points:0});
+ (rr.data||[]).forEach(r=>{if(totals[r.team_id]){totals[r.team_id].kills+=r.kills;totals[r.team_id].points+=r.total_points;}});
+ const ranked=Object.values(totals).sort((a,b)=>b.points-a.points);
+ $('leaderboard').innerHTML='<table><thead><tr><th>Rank</th><th>Team</th><th>Kills</th><th>Points</th></tr></thead><tbody>'+ranked.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(r.name)+'</td><td>'+r.kills+'</td><td><b>'+r.points+'</b></td></tr>').join('')+'</tbody></table>';
+}
+$('addTeam').onclick=async()=>{const name=$('teamName').value.trim();if(!name||!active)return;const {error}=await db.from('teams').insert({tournament_id:active.id,name,sort_order:teams.length});if(error)return msg(error.message);$('teamName').value='';await refresh();};
+$('addPlayer').onclick=async()=>{const name=$('playerName').value.trim(),team_id=$('playerTeam').value;if(!name||!team_id)return;const {error}=await db.from('players').insert({tournament_id:active.id,team_id,name});if(error)return msg(error.message);$('playerName').value='';await refresh();};
+$('addMatch').onclick=async()=>{const name=$('matchName').value.trim()||'Match '+(matches.length+1),map_name=$('mapName').value.trim();const {error}=await db.from('matches').insert({tournament_id:active.id,match_number:matches.length+1,name,map_name});if(error)return msg(error.message);$('matchName').value='';$('mapName').value='';await refresh();};
+$('saveScore').onclick=async()=>{
+ const match_id=$('scoreMatch').value,team_id=$('scoreTeam').value,kills=Math.max(0,Number($('kills').value)||0),placement=Number($('placement').value)||null;
+ if(!match_id||!team_id)return msg('ਪਹਿਲਾਂ Match ਅਤੇ Team ਬਣਾਓ।');
+ const pts=({1:10,2:6,3:5,4:4,5:3,6:2,7:1})[placement]||0;
+ const {error}=await db.from('team_match_results').upsert({tournament_id:active.id,match_id,team_id,kills,placement,placement_points:pts},{onConflict:'match_id,team_id'});
+ if(error)return msg(error.message);msg('Score save ਹੋ ਗਿਆ।');await refresh();
+};
+$('makePublic').onclick=async()=>{
+ let slug=active.public_slug;if(!slug)slug='pbo-'+crypto.randomUUID().replace(/-/g,'').slice(0,12);
+ const {error}=await db.from('tournaments').update({public_slug:slug,is_public:true}).eq('id',active.id);
+ if(error)return msg(error.message);const url=location.origin+location.pathname+'?public='+encodeURIComponent(slug);
+ $('publicLink').innerHTML='<a style="color:#f4bd4b" href="'+url+'">'+url+'</a> <button id="copyLink" class="secondary">Copy</button>';
+ $('copyLink').onclick=()=>navigator.clipboard.writeText(url);msg('Public read-only share link ਬਣ ਗਿਆ।');
+};
+async function showPublic(slug){
+ $('workspace').classList.remove('hidden');$('tournaments').parentElement.classList.add('hidden');
+ const {data,error}=await db.from('tournaments').select('id,name').eq('public_slug',slug).eq('is_public',true).single();
+ if(error){msg('Public leaderboard ਨਹੀਂ ਮਿਲਿਆ।');return;}
+ active=data;$('activeName').textContent=data.name+' · Public Leaderboard';
+ $('teams').parentElement.classList.add('hidden');$('players').parentElement.parentElement.classList.add('hidden');$('matches').parentElement.parentElement.classList.add('hidden');$('scoreMatch').parentElement.parentElement.classList.add('hidden');$('makePublic').parentElement.classList.add('hidden');await refresh();
+}
+(async()=>{await init();const slug=new URLSearchParams(location.search).get('public');if(slug)await showPublic(slug);})();
+</script></body></html>
