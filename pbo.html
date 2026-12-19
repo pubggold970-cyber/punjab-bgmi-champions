@@ -16,9 +16,9 @@
 <p class="small">ਆਪਣਾ 6-ਅੰਕਾਂ ਦਾ PIN ਬਣਾਓ। ਪਹਿਲੀ ਵਾਰ ਮਿਲਣ ਵਾਲਾ Organizer Code ਸੰਭਾਲ ਕੇ ਰੱਖੋ—ਦੂਜੇ ਫੋਨ 'ਤੇ Code + PIN ਨਾਲ Login ਹੋਵੇਗਾ।</p>
 <div class="row"><input id="orgName" maxlength="60" placeholder="Organizer ਦਾ ਨਾਮ"><input id="orgPin" inputmode="numeric" maxlength="6" type="password" placeholder="6-digit PIN"></div>
 <div class="row" style="margin-top:9px"><input id="orgCode" maxlength="16" placeholder="Organizer Code (ਪੁਰਾਣੇ account ਲਈ)"><button id="registerOrg">ਨਵਾਂ Account ਬਣਾਓ</button><button id="loginOrg" class="secondary">Login</button></div>
-<div id="newCode" class="item hidden"></div>
 </section>
 <div id="appArea" class="hidden">
+<div id="newCode" class="item hidden"></div>
 <div class="row" style="justify-content:flex-end"><button id="logoutOrg" class="secondary">Logout</button></div>\n<section class="panel"><h2>ਤੁਹਾਡੇ Tournaments</h2><div class="row"><input id="tname" placeholder="Tournament ਦਾ ਨਾਮ"><button id="createT">+ Create Tournament</button></div><div id="tournaments"></div></section>
 <section id="workspace" class="hidden">
 <div class="panel"><div class="row" style="justify-content:space-between;align-items:center"><h2 id="activeName">Tournament</h2><button id="back" class="secondary">ਸਾਰੇ Tournaments</button></div><div class="small">ਇਹ workspace ਇਸ device ਦੇ ਆਪਣੇ private session ਨਾਲ ਜੁੜਿਆ ਹੈ।</div></div>
@@ -43,13 +43,14 @@ const $=id=>document.getElementById(id);
 const msg=s=>$('status').textContent=s;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function init(){
- const {data:{session}}=await db.auth.getSession();
+ let {data:{session}}=await db.auth.getSession();
+ if(session?.user?.is_anonymous){await db.auth.signOut();session=null;}
  if(session){user=session.user;$('authPanel').classList.add('hidden');$('appArea').classList.remove('hidden');msg('ਤੁਹਾਡਾ private PBO workspace ਤਿਆਰ ਹੈ।');await loadTournaments();}
  else{msg('ਆਪਣੇ Organizer Code ਅਤੇ PIN ਨਾਲ Login ਕਰੋ ਜਾਂ ਨਵਾਂ account ਬਣਾਓ।');}
 }
 async function authRequest(action){
  const pin=$('orgPin').value.trim(),code=$('orgCode').value.trim().toUpperCase(),name=$('orgName').value.trim();
- if(!/^\\d{6}$/.test(pin))return msg('PIN ਬਿਲਕੁਲ 6 ਅੰਕਾਂ ਦਾ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ।');
+ if(!/^\d{6}$/.test(pin))return msg('PIN ਬਿਲਕੁਲ 6 ਅੰਕਾਂ ਦਾ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ।');
  if(action==='register'&&!name)return msg('Organizer ਦਾ ਨਾਮ ਲਿਖੋ।');
  if(action==='login'&&!/^[A-Z0-9]{10,16}$/.test(code))return msg('ਸਹੀ Organizer Code ਲਿਖੋ।');
  msg('ਸੁਰੱਖਿਅਤ Login ਹੋ ਰਿਹਾ ਹੈ…');
@@ -134,5 +135,5 @@ async function showPublic(slug){
  active=data;$('activeName').textContent=data.name+' · Public Leaderboard';
  $('teams').parentElement.classList.add('hidden');$('players').parentElement.parentElement.classList.add('hidden');$('matches').parentElement.parentElement.classList.add('hidden');$('scoreMatch').parentElement.parentElement.classList.add('hidden');$('makePublic').parentElement.classList.add('hidden');await refresh();
 }
-(async()=>{await init();const slug=new URLSearchParams(location.search).get('public');if(slug)await showPublic(slug);})();
+(async()=>{const slug=new URLSearchParams(location.search).get('public');if(slug){$('authPanel').classList.add('hidden');$('appArea').classList.remove('hidden');await showPublic(slug);}else await init();})();
 </script></body></html>
