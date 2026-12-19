@@ -9,7 +9,7 @@
 </style>
 </head>
 <body><main class="wrap">
-<header class="hero"><div class="small">FREE BGMI TOURNAMENT ORGANIZER</div><h1>PBO LIVE STUDIO</h1><p>ਆਪਣਾ Tournament ਬਣਾਓ • Teams ਜੋੜੋ • Points ਸੰਭਾਲੋ</p></header>
+<header class="hero"><div class="small">FREE BGMI TOURNAMENT ORGANIZER</div><h1>PBO LIVE STUDIO</h1><p>ਆਪਣਾ Tournament ਬਣਾਓ • Teams ਜੋੜੋ • Points ਸੰਭਾਲੋ</p><button id="sharePbo" class="secondary" type="button">↗ Share PBO App</button><p class="small">ਇਹੀ PBO ਐਪ WhatsApp ਜਾਂ ਹੋਰ ਐਪ ਰਾਹੀਂ ਸਾਂਝੀ ਕਰੋ।</p></header>
 <div id="status">PBO ਨਾਲ ਜੁੜ ਰਿਹਾ ਹੈ…</div>
 <section id="authPanel" class="panel">
 <h2>Organizer Login / ਨਵਾਂ Organizer</h2>
@@ -42,6 +42,16 @@ const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let user=null,active=null,teams=[],matches=[];
 const $=id=>document.getElementById(id);
 const msg=s=>$('status').textContent=s;
+async function sharePboApp(){
+ const appUrl=location.origin+location.pathname;
+ const shareData={title:'PBO Live Studio',text:'Free BGMI Tournament Organizer — ਆਪਣਾ Tournament ਬਣਾਓ, Teams ਜੋੜੋ ਅਤੇ Points ਸੰਭਾਲੋ।',url:appUrl};
+ try{
+  if(navigator.share){await navigator.share(shareData);msg('PBO ਐਪ Share ਕਰਨ ਲਈ ਖੁੱਲ੍ਹ ਗਿਆ।');}
+  else if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(appUrl);msg('PBO ਐਪ ਦਾ ਲਿੰਕ Copy ਹੋ ਗਿਆ। ਹੁਣ WhatsApp ਵਿੱਚ Paste ਕਰੋ।');}
+  else{window.prompt('PBO ਐਪ ਦਾ ਲਿੰਕ Copy ਕਰੋ:',appUrl);}
+ }catch(e){if(e.name!=='AbortError'){try{await navigator.clipboard.writeText(appUrl);msg('PBO ਐਪ ਦਾ ਲਿੰਕ Copy ਹੋ ਗਿਆ।');}catch(_){msg('Share ਨਹੀਂ ਹੋ ਸਕਿਆ।');}}}
+}
+$('sharePbo').addEventListener('click',sharePboApp);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function init(){
  let {data:{session}}=await db.auth.getSession();
