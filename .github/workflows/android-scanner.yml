@@ -1,4 +1,4 @@
-name: Build PBO Live Studio v0.5.2 (Verification Artifact)
+name: Build PBO Live Studio v0.5.2 (Separate App)
 on:
   workflow_dispatch:
   push:
@@ -47,6 +47,6 @@ jobs:
       - name: Upload verification artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PBO-Live-Studio-v0.5.2-VERIFY-ONLY
+          name: PBO-Live-Studio-v0.5.2-SEPARATE-APP
           path: android-ai-scanner/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
