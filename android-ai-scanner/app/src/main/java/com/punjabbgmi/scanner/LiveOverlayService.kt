@@ -105,7 +105,7 @@ class LiveOverlayService : Service() {
                 rate
             )
         }
-        val ranked = teams.sortedWith(compareByDescending<TeamRow> { it.points }.thenBy { it.index })
+        val ranked = teams.sortedWith(compareByDescending<TeamRow> { it.points }.thenByDescending { it.kills }.thenBy { it.index })
         val survivors = ranked.filterNot { it.index in eliminated }
 
         host.removeAllViews()
