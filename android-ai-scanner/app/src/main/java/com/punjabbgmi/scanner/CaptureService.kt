@@ -41,6 +41,9 @@ class CaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
         startForeground(NOTIFICATION_ID, notification("BGMI screen capture is starting"))
+        // Android may deliver another start request while this capture session is already active.
+        // Reuse the current projection instead of allocating a second ImageReader/VirtualDisplay.
+        if (display != null) return START_NOT_STICKY
         val code = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val data = if (Build.VERSION.SDK_INT >= 33) {
             intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -195,7 +198,7 @@ class CaptureService : Service() {
         const val EXTRA_OCR_TEXT = "ocr_text"
         private const val CHANNEL_ID = "bgmi_capture"
         private const val NOTIFICATION_ID = 31
-        private const val OCR_INTERVAL_MS = 900L
+        private const val OCR_INTERVAL_MS = 1400L
         private const val MAX_OCR_CHARS = 1200
         private const val TAG = "PunjabBGMI-OCR"
     }
