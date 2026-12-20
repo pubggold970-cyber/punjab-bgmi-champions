@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val pboStoreFile = System.getenv("PBO_KEYSTORE_PATH")
+val pboStorePassword = System.getenv("PBO_KEYSTORE_PASSWORD")
+val pboKeyAlias = System.getenv("PBO_KEY_ALIAS")
+val pboKeyPassword = System.getenv("PBO_KEY_PASSWORD")
+
 android {
     namespace = "com.punjabbgmi.scanner"
     compileSdk = 35
@@ -11,13 +16,29 @@ android {
         applicationId = "com.punjabbgmi.pbo.newinstall"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.5.1"
+        versionCode = 13
+        versionName = "0.5.2"
+    }
+
+    signingConfigs {
+        create("pboRelease") {
+            if (pboStoreFile.isNullOrBlank() ||
+                pboStorePassword.isNullOrBlank() ||
+                pboKeyAlias.isNullOrBlank() ||
+                pboKeyPassword.isNullOrBlank()
+            ) {
+                throw GradleException("PBO release signing secrets are not configured. Refusing to create an unstable APK.")
+            }
+            storeFile = file(pboStoreFile)
+            storePassword = pboStorePassword
+            keyAlias = pboKeyAlias
+            keyPassword = pboKeyPassword
+        }
     }
 
     buildTypes {
         getByName("release") {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("pboRelease")
         }
     }
 
