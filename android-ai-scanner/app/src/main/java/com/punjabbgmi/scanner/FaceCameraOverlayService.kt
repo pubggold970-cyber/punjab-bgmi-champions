@@ -39,6 +39,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     private var params: WindowManager.LayoutParams? = null
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
+    private var cameraSurface: Surface? = null
     private var cameraEnabled = true
     private var cameraSensorOrientation = 0
     private var cameraLensFacing = android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
@@ -252,6 +253,7 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                     val st = texture?.surfaceTexture ?: return
                     st.setDefaultBufferSize(640, 480)
                     val output = Surface(st)
+                    cameraSurface = output
                     device.createCaptureSession(listOf(output), object : CameraCaptureSession.StateCallback() {
                         override fun onConfigured(value: CameraCaptureSession) {
                             if (!cameraEnabled) { value.close(); return }
@@ -278,6 +280,8 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
         try { session?.stopRepeating() } catch (_: Exception) {}
         try { session?.close() } catch (_: Exception) {}
         try { camera?.close() } catch (_: Exception) {}
+        try { cameraSurface?.release() } catch (_: Exception) {}
+        cameraSurface = null
         session = null
         camera = null
     }
@@ -309,7 +313,10 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
         texture?.let { updatePreviewTransform(it) }
     }
-    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
+    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+        closeCamera()
+        return true
+    }
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
