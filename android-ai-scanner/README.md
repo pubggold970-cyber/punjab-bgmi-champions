@@ -1,26 +1,31 @@
-# Punjab BGMI Champions — Android AI Scanner
+# Punjab BGMI Champions — PBO Live Studio Android
 
-Native Android starter for the one-phone screen-capture path.
+Native Android app for one-phone BGMI screen capture, OCR-assisted scoring, tournament management, overlay and direct RTMP streaming.
 
-## Implemented
-- Requests Android's official MediaProjection permission.
-- Starts a foreground media-projection service after the user approves.
-- Creates a virtual display and receives screen frames through ImageReader.
-- Runs on-device ML Kit text recognition on a throttled sample of captured frames.
-- Writes changed recognized screen text to Android Logcat under `PunjabBGMI-OCR`.
-- Shows a basic OCR activity status in the persistent notification.
-- Releases the frame, bitmap, recognizer, and projection resources when finished.
+## Present in the source
+- Android MediaProjection screen-sharing permission and foreground capture service.
+- On-device ML Kit text recognition from sampled screen frames.
+- Team and player roster management (up to 16 teams / 4 players per team), saved locally.
+- Conservative kill-feed candidate matching against registered player names; requires repeated OCR sightings before awarding a point.
+- Local team/player kill totals, undo, match history, automatic result/lobby signals and tournament result sharing.
+- Floating leaderboard overlay with player stats and a Final-4 layout.
+- Optional Supabase live snapshot / elimination sync using the organizer-provided private key.
+- Direct RTMP streaming service for screen and microphone.
+- JSON backup and restore for local tournament data.
 
-## Not implemented / not yet validated
-- BGMI-specific kill-feed parsing and reliable kill-event detection.
-- Player-name recognition and 16-team roster matching.
-- Confirmed kill-event extraction and leaderboard updates.
-- Live leaderboard sync or YouTube overlay integration.
-- A successful APK build and on-device OCR test for this revision.
+## Ranking rule
+Teams are ranked by total points, then by kill count as the tie-breaker, then by their original team order. Current-match cloud placement uses current-match points and current-match kills.
 
-OCR reads visible text only. It does not yet infer kills from BGMI icons or weapon symbols, and recognized text must not be treated as a confirmed kill.
+## Important limitations — do not treat OCR as ground truth
+- Kill-feed parsing is heuristic: it currently assumes exactly two registered player names on one OCR line and assumes the first name is the killer. BGMI UI layouts, OCR mistakes, name overlap, symbols, and feed wording can cause missed or incorrect events.
+- Knocked/dead states and inventory utilities are not reliably inferred from icons or weapon symbols. OCR text alone cannot confirm every gameplay state.
+- Automatic match-end/lobby detection is text-signal based and must be tested against real BGMI screens.
+- Direct RTMP streaming, overlay rendering, cloud sync, and APK installation/update flows need device-level validation on the target phone and network.
+- The repository source/version metadata alone does not prove that it is byte-for-byte the source used to build an already-installed APK.
+- A successful clean build and full on-device tournament test are not claimed by this README.
 
-The app does not bypass Android permission prompts. The user must approve screen sharing whenever Android requires it.
+## Android permissions
+Android's screen-sharing prompt must be approved whenever the OS requires it. Overlay, camera, microphone, and notification permissions are separately controlled by Android.
 
 ## Build
-The GitHub Actions workflow in `.github/workflows/android-scanner.yml` builds a debug APK on pushes affecting this folder.
+The GitHub Actions workflow at `.github/workflows/android-scanner.yml` builds a release APK. Install/update compatibility depends on keeping the same application ID and signing key.
