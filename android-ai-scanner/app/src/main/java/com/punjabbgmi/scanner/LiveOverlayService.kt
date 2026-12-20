@@ -21,7 +21,7 @@ class LiveOverlayService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             render()
-            handler.postDelayed(this, 900L)
+            handler.postDelayed(this, 1800L)
         }
     }
 
