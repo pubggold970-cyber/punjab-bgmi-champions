@@ -586,13 +586,19 @@ class MainActivity : Activity() {
         status.text = "Status: Last point removed from " + teamNames[lastTeam] + "."
     }
 
+    private fun teamTotalKills(teamIndex: Int): Int =
+        (teamIndex * 4 until teamIndex * 4 + playerCounts[teamIndex]).sumOf { playerKills[it] }
+
+    private fun teamMatchKills(teamIndex: Int): Int =
+        (teamIndex * 4 until teamIndex * 4 + playerCounts[teamIndex]).sumOf { playerMatchKills[it] }
+
     private fun shareLeaderboard() {
         if (activeTeamCount == 0) {
             status.text = "Status: Add teams before sharing the leaderboard."
             return
         }
         val lines = (0 until activeTeamCount)
-            .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenBy { it })
+            .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenByDescending { teamTotalKills(it) }.thenBy { it })
             .mapIndexed { rank, index ->
                 val roster = (0 until playerCounts[index])
                     .mapNotNull { slot -> playerNames[index * 4 + slot].takeIf { it.isNotBlank() } }
@@ -617,7 +623,7 @@ class MainActivity : Activity() {
             return
         }
         val ranked = (0 until activeTeamCount)
-            .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenBy { it })
+            .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenByDescending { teamTotalKills(it) }.thenBy { it })
         val topThree = ranked.take(3).mapIndexed { rank, index ->
             "${rank + 1}. ${teamNames[index]} — ${teamPoints[index]} points"
         }
@@ -676,7 +682,7 @@ class MainActivity : Activity() {
         val teamRows = JSONArray()
         val currentMatchPoints = (0 until activeTeamCount).map { i -> (teamPoints[i] - matchStartPoints[i]).coerceAtLeast(0) }
         val rankedTeams = (0 until activeTeamCount).sortedWith(
-            compareByDescending<Int> { currentMatchPoints[it] }.thenBy { it }
+            compareByDescending<Int> { currentMatchPoints[it] }.thenByDescending { teamMatchKills(it) }.thenBy { it }
         )
         val livePlacement = IntArray(activeTeamCount)
         rankedTeams.forEachIndexed { rank, teamIndex -> livePlacement[teamIndex] = rank + 1 }
@@ -938,7 +944,7 @@ class MainActivity : Activity() {
         val match = scorePreferences.getInt("cloud_match", currentMatch).coerceIn(1, 10)
         val teamRows = JSONArray()
         val points = (0 until activeTeamCount).map { i -> (teamPoints[i] - matchStartPoints[i]).coerceAtLeast(0) }
-        val ranked = (0 until activeTeamCount).sortedWith(compareByDescending<Int> { points[it] }.thenBy { it })
+        val ranked = (0 until activeTeamCount).sortedWith(compareByDescending<Int> { points[it] }.thenByDescending { teamMatchKills(it) }.thenBy { it })
         val placements = IntArray(activeTeamCount)
         ranked.forEachIndexed { rank, teamIndex -> placements[teamIndex] = rank + 1 }
         for (i in 0 until activeTeamCount) {
@@ -1413,7 +1419,7 @@ class MainActivity : Activity() {
 
         // Main leaderboard shows team points only. Player kill details stay in separate panels.
         scoreBoard.text = (0 until activeTeamCount)
-            .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenBy { it })
+            .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenByDescending { teamTotalKills(it) }.thenBy { it })
             .mapIndexed { rank, index ->
                 "${rank + 1}. ${teamNames[index]}   ${teamPoints[index]} pts"
             }
