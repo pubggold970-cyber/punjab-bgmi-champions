@@ -22,6 +22,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
+import android.view.View
+import android.view.ViewGroup
+import android.view.MotionEvent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
@@ -76,6 +82,51 @@ class MainActivity : Activity() {
     private lateinit var cloudMatchInput: EditText
     private val teamNames = MutableList(16) { "Team %02d".format(it + 1) }
 
+    // Hidden text-copy helpers. EditText values are excluded so private
+    // YouTube stream keys and cloud credentials are never copied by Copy All.
+    private fun copyToClipboard(value: String, label: String = "Text") {
+        if (value.isBlank()) {
+            Toast.makeText(this, "No text available to copy", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("PBO $label", value))
+        Toast.makeText(this, "$label copied", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun copyAllVisibleText(root: View): String {
+        val lines = linkedSetOf<String>()
+        fun collect(view: View) {
+            if (view is EditText) return
+            if (view is TextView) {
+                val value = view.text?.toString()?.trim().orEmpty()
+                if (value.isNotBlank()) lines.add(value)
+            }
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) collect(view.getChildAt(index))
+            }
+        }
+        collect(root)
+        return lines.joinToString("\n")
+    }
+
+    private fun installHiddenCopyGestures(root: View) {
+        fun visit(view: View) {
+            if (view is Button) {
+                view.setOnTouchListener { tapped, event ->
+                    if (event.action == MotionEvent.ACTION_UP) {
+                        copyToClipboard((tapped as Button).text?.toString().orEmpty(), "Option text")
+                    }
+                    false // Preserve the button's original action.
+                }
+            }
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) visit(view.getChildAt(index))
+            }
+        }
+        visit(root)
+    }
+
     private val ocrReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val text = intent?.getStringExtra(CaptureService.EXTRA_OCR_TEXT).orEmpty()
@@ -119,7 +170,13 @@ class MainActivity : Activity() {
             setPadding(24, 32, 24, 24)
             setBackgroundColor(0xFF071321.toInt())
         }
-        val title = label("PUNJAB BGMI CHAMPIONS\nAUTO KILL SCANNER", 21f, 0xFFF3C45B.toInt())
+        val title = label("PUNJAB BGMI CHAMPIONS\nAUTO KILL SCANNER", 21f, 0xFFF3C45B.toInt()).apply {
+            setOnLongClickListener {
+                copyToClipboard(copyAllVisibleText(layout), "All PBO text")
+                true
+            }
+            contentDescription = "PBO title. Long press to copy all visible PBO text."
+        }
 
         status = label("Status: Not started. Start capture and approve Android's screen-sharing prompt.", 16f)
         val start = Button(this).apply {
@@ -362,6 +419,7 @@ class MainActivity : Activity() {
         }
         layout.addView(bottomStatsRow)
         layout.addView(note)
+        installHiddenCopyGestures(layout)
         setContentView(ScrollView(this).apply { addView(layout) })
         receiveCloudSyncIntent(intent)
         receiveLiveControlIntent(intent)
