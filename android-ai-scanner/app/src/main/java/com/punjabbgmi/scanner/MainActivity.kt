@@ -25,7 +25,6 @@ import android.widget.TextView
 import android.widget.Toast
 import android.view.View
 import android.view.ViewGroup
-import android.view.MotionEvent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.util.Base64
@@ -113,11 +112,11 @@ class MainActivity : Activity() {
     private fun installHiddenCopyGestures(root: View) {
         fun visit(view: View) {
             if (view is Button) {
-                view.setOnTouchListener { tapped, event ->
-                    if (event.action == MotionEvent.ACTION_UP) {
-                        copyToClipboard((tapped as Button).text?.toString().orEmpty(), "Option text")
-                    }
-                    false // Preserve the button's original action.
+                // A normal tap is left completely untouched so the button's
+                // original action runs. Copy happens only on a long press.
+                view.setOnLongClickListener {
+                    copyToClipboard((view as Button).text?.toString().orEmpty(), "Option text")
+                    true
                 }
             }
             if (view is ViewGroup) {
