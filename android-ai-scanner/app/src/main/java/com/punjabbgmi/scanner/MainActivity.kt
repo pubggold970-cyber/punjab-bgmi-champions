@@ -819,7 +819,33 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun processAutomaticPlayerStatuses(text: String) {
+        if (activeTeamCount == 0) return
+        val lines = text.split("|", "\\n").map { it.trim() }.filter { it.isNotBlank() }
+        val editor = scorePreferences.edit()
+        var changed = false
+        for (team in 0 until activeTeamCount) {
+            for (slot in 0 until playerCounts[team]) {
+                val index = team * 4 + slot
+                val name = playerNames[index].trim()
+                if (name.length < 3) continue
+                val matching = lines.filter { it.contains(name, ignoreCase = true) }
+                if (matching.isEmpty()) continue
+                val context = matching.joinToString(" ").lowercase()
+                val next = when {
+                    Regex("\\b(eliminated|finished|dead)\\b").containsMatchIn(context) -> "dead"
+                    Regex("\\b(knocked|knock|downed)\\b").containsMatchIn(context) -> "knocked"
+                    Regex("\\b(revived|resurrected)\\b").containsMatchIn(context) -> "alive"
+                    else -> continue
+                }
+                val previous = scorePreferences.getString("player_status_$index", "alive")
+                if (previous != next) { editor.putString("player_status_$index", next); changed = true }
+            }
+        }
+        if (changed) editor.apply()
+    }
     private fun processAutomaticKillFeed(text: String) {
+        processAutomaticPlayerStatuses(text)
         if (matchEnded || activeTeamCount == 0) {
             activeFeedEvents.clear()
             pendingFeedSightings.clear()
