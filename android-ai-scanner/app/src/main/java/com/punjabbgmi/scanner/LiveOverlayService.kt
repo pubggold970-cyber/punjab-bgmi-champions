@@ -110,21 +110,6 @@ class LiveOverlayService : Service() {
 
         host.removeAllViews()
 
-        // Left-side roster panel: player kills and live status markers.
-        val rosterPanel = panel(0xE6071740.toInt())
-        rosterPanel.addView(label("TEAM / PLAYER STATUS", 11f, Color.WHITE, true))
-        teams.forEach { team ->
-            rosterPanel.addView(label(team.name.take(18), 9f, 0xFFFFD447.toInt(), true))
-            team.players.forEach { (playerName, kills) ->
-                val status = playerStatus(playerName)
-                val marker = when (status) { "dead" -> "💀"; "knocked" -> "🟡"; else -> "🟢" }
-                rosterPanel.addView(label("$marker ${playerName.take(13)}  $kills K", 8f, Color.WHITE))
-            }
-        }
-        host.addView(rosterPanel, FrameLayout.LayoutParams(dp(178), -2, Gravity.TOP or Gravity.LEFT).apply {
-            leftMargin = dp(7); topMargin = dp(235)
-        })
-
         if (survivors.size <= 4 && survivors.isNotEmpty()) {
             // Final teams strip: compact cards, no central FINAL 4 banner.
             val cards = LinearLayout(this).apply {
@@ -214,15 +199,6 @@ class LiveOverlayService : Service() {
         })
     }
 
-    private fun playerStatus(playerName: String): String {
-        val prefs = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
-        for (index in 0 until 64) {
-            if (prefs.getString("player_name_$index", "").equals(playerName, ignoreCase = true)) {
-                return prefs.getString("player_status_$index", "alive") ?: "alive"
-            }
-        }
-        return "alive"
-    }
     private fun playerKillsLabel(players: List<Pair<String, Int>>): String =
         players.joinToString("\n") { (name, kills) -> "${name.take(10)}    ${kills}" }
 
