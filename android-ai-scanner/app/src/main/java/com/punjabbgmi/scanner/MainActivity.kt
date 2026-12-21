@@ -155,6 +155,16 @@ class MainActivity : Activity() {
                 status.text = "Status: Floating leaderboard hidden."
             }
         }
+        val startFaceCamera = Button(this).apply {
+            text = "START OPTIONAL FACE CAMERA"
+            setOnClickListener {
+                if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(android.Manifest.permission.CAMERA), faceCameraPermissionCode)
+                } else {
+                    startFaceCameraService()
+                }
+            }
+        }
         val stopFaceCamera = Button(this).apply {
             text = "STOP FACE CAMERA ONLY"
             setOnClickListener {
@@ -305,6 +315,7 @@ class MainActivity : Activity() {
         layout.addView(stop)
         layout.addView(showOverlay)
         layout.addView(hideOverlay)
+        layout.addView(startFaceCamera)
         layout.addView(stopFaceCamera)
         layout.addView(label("DIRECT YOUTUBE LIVE · RTMPS", 14f, 0xFFF3C45B.toInt()))
         layout.addView(label("NOTE: Live streaming uses a fresh Android screen-capture session. Automatic OCR scanning pauses during the stream and is requested again after End Live.", 12f))
@@ -415,10 +426,9 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == faceCameraPermissionCode) {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                startFloatingOverlay()
+                startFaceCameraService()
             } else {
-                status.text = "Camera permission denied. PBO leaderboard can still run, but face camera is off."
-                try { startService(Intent(this, LiveOverlayService::class.java)) } catch (_: Exception) {}
+                status.text = "Camera permission denied. PBO leaderboard can still run; face camera remains off."
             }
         } else if (requestCode == microphonePermissionCode) {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -515,12 +525,21 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startFloatingOverlay() {
-        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            status.text = "Allow camera access to show your movable PBO face camera window."
-            requestPermissions(arrayOf(android.Manifest.permission.CAMERA), faceCameraPermissionCode)
+    private fun startFaceCameraService() {
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            status.text = "Allow display over other apps before starting the optional face camera."
             return
         }
+        try {
+            val intent = Intent(this, FaceCameraOverlayService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+            status.text = "Optional face camera started."
+        } catch (error: Exception) {
+            status.text = "Face camera could not start: " + (error.message ?: "unknown error")
+        }
+    }
+
+    private fun startFloatingOverlay() {
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
             overlayStartPending = true
             status.text = "Status: Allow display over other apps first."
@@ -529,8 +548,6 @@ class MainActivity : Activity() {
         if (overlayRunning) return
         try {
             startService(Intent(this, LiveOverlayService::class.java))
-            val faceCameraIntent = Intent(this, FaceCameraOverlayService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(faceCameraIntent) else startService(faceCameraIntent)
             overlayRunning = true
             overlayStartPending = false
             status.text = "Status: Floating leaderboard started. Open BGMI Spectator Mode."
@@ -1600,7 +1617,7 @@ class MainActivity : Activity() {
                     putExtra(YouTubeLiveService.EXTRA_RTMP_URL, pendingLiveUrl)
                 }
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(liveIntent) else startService(liveIntent)
-                status.text = "YouTube Live starting · Game capture + microphone. Face camera overlay must be visible before start."
+                status.text = "YouTube Live starting · Game capture + microphone. Face camera is optional."
             } else {
                 status.text = "YouTube screen-sharing permission cancelled. Restarting OCR…"
                 autoCaptureRequestLaunched = false
