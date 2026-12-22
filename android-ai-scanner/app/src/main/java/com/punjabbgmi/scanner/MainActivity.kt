@@ -59,6 +59,8 @@ class MainActivity : Activity() {
     private val microphonePermissionCode = 706
     private var pendingLiveUrl = ""
     private var guestCommentaryRoom: Room? = null
+    private var guestHostAuthorizationKey = ""
+    private var guestCommentaryRoomName = ""
     private var guestCommentaryJob: Job? = null
     private var guestCommentaryEventsJob: Job? = null
     private val guestAudioSinks = mutableMapOf<String, Pair<RemoteAudioTrack, AudioTrackSink>>()
@@ -192,6 +194,10 @@ class MainActivity : Activity() {
         val createGuestInvite = Button(this).apply {
             text = "CREATE GUEST COMMENTARY INVITE"
             setOnClickListener { createGuestCommentaryInvite() }
+        }
+        val guestControls = Button(this).apply {
+            text = "GUEST COMMENTARY · MANAGE GUESTS"
+            setOnClickListener { showGuestCommentaryControls() }
         }
         val openBgmi = Button(this).apply {
             text = "OPEN BGMI + SHOW TEAM LEADERBOARD"
@@ -332,6 +338,7 @@ class MainActivity : Activity() {
         layout.addView(stopYouTubeLive)
         layout.addView(label("GUEST COMMENTARY", 14f, 0xFFF3C45B.toInt()))
         layout.addView(createGuestInvite)
+        layout.addView(guestControls)
         layout.addView(guestCommentaryPanel)
         layout.addView(openBgmi)
         layout.addView(label("LATEST SCREEN TEXT · ON-DEVICE OCR", 14f, 0xFFF3C45B.toInt()))
@@ -454,6 +461,116 @@ class MainActivity : Activity() {
         status.text = if (isPracticeMode) "Practice Match is active. Teams, players, kills and points are separate from the main tournament." else "Main Tournament is active. Official tournament data is unchanged."
     }
 
+    private fun requestGuestHostAction(action: String, identity: String = "", trackSid: String = "", muted: Boolean? = null): JSONObject {
+        val body = JSONObject().put("action", action).put("room_name", guestCommentaryRoomName)
+        if (identity.isNotBlank()) body.put("identity", identity)
+        if (trackSid.isNotBlank()) body.put("track_sid", trackSid)
+        if (muted != null) body.put("muted", muted)
+        val connection = (URL("https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbo-guest-token").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 12000
+            readTimeout = 15000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer " + guestHostAuthorizationKey)
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("apikey", "sb_publishable_QVM0ZrTt7vlq7bNSmQgIrw_m9GqAm2M")
+        }
+        connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        connection.disconnect()
+        val json = JSONObject(response.ifBlank { "{}" })
+        if (code !in 200..299) throw IllegalStateException(json.optString("error", "Guest control request failed (" + code + ")"))
+        return json
+    }
+
+    private fun showGuestCommentaryControls() {
+        if (guestCommentaryRoom == null || guestHostAuthorizationKey.isBlank() || guestCommentaryRoomName.isBlank()) {
+            guestCommentaryPanel.text = "Create and connect a Guest Commentary invite first."
+            return
+        }
+        guestCommentaryPanel.text = "Loading connected guests…"
+        thread(name = "pbo-guest-list") {
+            try {
+                val result = requestGuestHostAction("list")
+                val guests = result.optJSONArray("participants") ?: JSONArray()
+                runOnUiThread {
+                    if (guests.length() == 0) {
+                        guestCommentaryPanel.text = "No guests are connected yet. Share the invite code with a guest."
+                        return@runOnUiThread
+                    }
+                    val labels = Array(guests.length()) { index ->
+                        val guest = guests.getJSONObject(index)
+                        val name = guest.optString("name").ifBlank { guest.optString("identity") }
+                        name + " · " + guest.optString("identity")
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("CONNECTED GUESTS")
+                        .setItems(labels) { _, which -> showGuestParticipantActions(guests.getJSONObject(which)) }
+                        .setNegativeButton("CLOSE", null)
+                        .show()
+                    guestCommentaryPanel.text = "Connected guests: " + guests.length() + ". Tap MANAGE GUESTS to control them."
+                }
+            } catch (error: Exception) {
+                runOnUiThread { guestCommentaryPanel.text = "Could not load guests: " + (error.message ?: "network error") }
+            }
+        }
+    }
+
+    private fun showGuestParticipantActions(guest: JSONObject) {
+        val identity = guest.optString("identity")
+        val name = guest.optString("name").ifBlank { identity }
+        val tracks = guest.optJSONArray("tracks") ?: JSONArray()
+        var microphoneSid = ""
+        var microphoneMuted = false
+        for (index in 0 until tracks.length()) {
+            val track = tracks.optJSONObject(index) ?: continue
+            val source = track.optString("source").uppercase()
+            val type = track.optString("type").uppercase()
+            if (source.contains("MICROPHONE") || type.contains("AUDIO")) {
+                microphoneSid = track.optString("sid")
+                microphoneMuted = track.optBoolean("muted", false)
+                break
+            }
+        }
+        val actions = mutableListOf<String>()
+        if (microphoneSid.isNotBlank()) actions.add(if (microphoneMuted) "Unmute microphone" else "Mute microphone")
+        actions.add("Remove guest from room")
+        AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(actions.toTypedArray()) { _, which ->
+                val selected = actions[which]
+                if (selected == "Remove guest from room") {
+                    AlertDialog.Builder(this)
+                        .setTitle("Remove " + name + "?")
+                        .setMessage("This guest will be disconnected from the commentary room.")
+                        .setNegativeButton("CANCEL", null)
+                        .setPositiveButton("REMOVE") { _, _ -> runGuestHostControl("remove", identity) }
+                        .show()
+                } else {
+                    runGuestHostControl("mute", identity, microphoneSid, selected == "Mute microphone")
+                }
+            }
+            .setNegativeButton("BACK") { _, _ -> showGuestCommentaryControls() }
+            .show()
+    }
+
+    private fun runGuestHostControl(action: String, identity: String, trackSid: String = "", muted: Boolean? = null) {
+        guestCommentaryPanel.text = "Updating guest…"
+        thread(name = "pbo-guest-control") {
+            try {
+                requestGuestHostAction(action, identity, trackSid, muted)
+                runOnUiThread {
+                    guestCommentaryPanel.text = if (action == "remove") "Guest removed from commentary room." else if (muted == true) "Guest microphone muted." else "Guest microphone unmuted."
+                    showGuestCommentaryControls()
+                }
+            } catch (error: Exception) {
+                runOnUiThread { guestCommentaryPanel.text = "Guest control failed: " + (error.message ?: "network error") }
+            }
+        }
+    }
+
     private fun createGuestCommentaryInvite() {
         val hostKey = mainScorePreferences.getString("cloud_sync_key", "").orEmpty().trim()
         if (hostKey.isBlank()) {
@@ -492,10 +609,13 @@ class MainActivity : Activity() {
                     val invite = data.optString("guest_code")
                     val serverUrl = data.optString("server_url")
                     val token = data.optString("host_token")
-                    if (responseCode !in 200..299 || invite.isBlank() || serverUrl.isBlank() || token.isBlank()) {
+                    val roomName = data.optString("room_name")
+                    if (responseCode !in 200..299 || invite.isBlank() || serverUrl.isBlank() || token.isBlank() || roomName.isBlank()) {
                         guestCommentaryPanel.text = "Could not create invite: " + data.optString("error", responseText.take(180))
                         return@runOnUiThread
                     }
+                    guestHostAuthorizationKey = hostKey
+                    guestCommentaryRoomName = roomName
                     val room = LiveKit.create(applicationContext)
                     guestCommentaryJob?.cancel()
                     guestCommentaryEventsJob?.cancel()
@@ -562,6 +682,8 @@ class MainActivity : Activity() {
                             guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
                             guestAudioSinks.clear()
                             PboGuestVideoOverlay.detach(this@MainActivity)
+                            guestHostAuthorizationKey = ""
+                            guestCommentaryRoomName = ""
                             guestCommentaryPanel.text = "Invite created, but host connection failed: ${error.message ?: "connection error"}. Do not share this code yet."
                             try { room.disconnect() } catch (_: Exception) {}
                         }
