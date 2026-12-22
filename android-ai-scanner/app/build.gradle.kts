@@ -26,6 +26,11 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            // Keep guest-commentary test builds separate from the installed stable PBO app.
+            applicationIdSuffix = ".guesttest"
+            versionNameSuffix = "-guesttest"
+        }
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
         }
