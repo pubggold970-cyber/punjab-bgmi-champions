@@ -27,6 +27,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.Normalizer
+import java.util.UUID
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
@@ -54,6 +56,7 @@ class MainActivity : Activity() {
     private var launchBgmiPending = false
     private val teamPoints = IntArray(16)
     private val playerNames = MutableList(64) { "" }
+    private val playerIds = MutableList(64) { "" }
     private val playerKills = IntArray(64)
     private val playerMatchKills = IntArray(64)
     private val playerCounts = IntArray(16)
@@ -75,6 +78,9 @@ class MainActivity : Activity() {
     private lateinit var cloudDayInput: EditText
     private lateinit var cloudMatchInput: EditText
     private val teamNames = MutableList(16) { "Team %02d".format(it + 1) }
+
+    private data class RegisteredPlayer(val id: String, val name: String, val normalizedName: String, val team: Int, val index: Int)
+    private data class KillFeedEvent(val killerId: String, val killerName: String, val killerTeam: Int, val victimName: String)
 
     private val ocrReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -105,8 +111,21 @@ class MainActivity : Activity() {
             for (slot in 0 until 4) {
                 val playerIndex = index * 4 + slot
                 playerNames[playerIndex] = scorePreferences.getString("player_name_$playerIndex", "") ?: ""
-                playerKills[playerIndex] = scorePreferences.getInt("player_kills_$playerIndex", 0)
+                val savedId = scorePreferences.getString("player_id_$playerIndex", "").orEmpty()
+                playerIds[playerIndex] = if (playerNames[playerIndex].isNotBlank()) {
+                    savedId.ifBlank { "PBO-" + UUID.randomUUID().toString() }
+                } else savedId
+                val id = playerIds[playerIndex]
+                playerKills[playerIndex] = if (id.isNotBlank()) {
+                    scorePreferences.getInt("player_total_kills_$id", scorePreferences.getInt("player_kills_$playerIndex", 0))
+                } else scorePreferences.getInt("player_kills_$playerIndex", 0)
                 playerMatchKills[playerIndex] = scorePreferences.getInt("player_match_kills_$playerIndex", 0)
+                if (id.isNotBlank()) {
+                    scorePreferences.edit()
+                        .putString("player_id_$playerIndex", id)
+                        .putInt("player_total_kills_$id", playerKills[playerIndex])
+                        .apply()
+                }
             }
             if (savedPlayerCount < 0) {
                 savedPlayerCount = (0 until 4).count { slot -> playerNames[index * 4 + slot].isNotBlank() }
@@ -852,11 +871,15 @@ class MainActivity : Activity() {
             return
         }
 
-        val roster = mutableListOf<Pair<String, Int>>()
+        val roster = mutableListOf<RegisteredPlayer>()
         for (team in 0 until activeTeamCount) {
             for (slot in 0 until playerCounts[team]) {
-                val name = playerNames[team * 4 + slot].trim()
-                if (name.length >= 3) roster.add(name to team)
+                val index = team * 4 + slot
+                val name = playerNames[index].trim()
+                val normalized = normalizePlayerName(name)
+                if (normalized.length >= 3) {
+                    roster.add(RegisteredPlayer(ensurePlayerId(index), name, normalized, team, index))
+                }
             }
         }
         if (roster.size < 2) {
@@ -868,31 +891,31 @@ class MainActivity : Activity() {
         }
 
         // A duplicate registered name assigned to different teams is ambiguous; never score it.
-        val duplicateNames = roster.groupBy { it.first.lowercase() }
-            .filterValues { entries -> entries.map { it.second }.distinct().size > 1 }
+        val duplicateNames = roster.groupBy { it.normalizedName }
+            .filterValues { entries -> entries.size > 1 }
             .keys
-        val uniqueRoster = roster.filterNot { it.first.lowercase() in duplicateNames }
+        val uniqueRoster = roster.filterNot { it.normalizedName in duplicateNames }
         val lines = text.split("|", "\\n").map { it.trim() }.filter { it.isNotBlank() }
-        val visibleEvents = linkedMapOf<String, Triple<String, Int, String>>()
+        val visibleEvents = linkedMapOf<String, KillFeedEvent>()
 
         for (line in lines) {
             // Match registered names against the original OCR line. Do not delete weapon words:
             // a legitimate player name may contain the same letters as a weapon or vehicle.
-            val matches = uniqueRoster.mapNotNull { (name, team) ->
-                val pattern = Regex("(?i)(?<![a-z0-9])" + Regex.escape(name) + "(?![a-z0-9])")
-                val found = pattern.find(line)
-                if (found != null) Triple(found.range.first, name, team) else null
-            }.distinctBy { it.second.lowercase() }.sortedBy { it.first }
+            val normalizedLine = normalizePlayerName(line)
+            val matches = uniqueRoster.mapNotNull { player ->
+                val pattern = Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(player.normalizedName) + "(?![\\p{L}\\p{N}])")
+                val found = pattern.find(normalizedLine)
+                if (found != null) Triple(found.range.first, player, player.team) else null
+            }.distinctBy { it.second.id }.sortedBy { it.first }
 
-            // Be conservative: only a line containing exactly two unique registered names
-            // is eligible. OCR line order is still only a best-effort killer/victim assumption.
+            // Score only when exactly two distinct registered players match this OCR row.
             if (matches.size != 2) continue
-            val killer = matches[0]
-            val victim = matches[1]
-            if (killer.second.equals(victim.second, ignoreCase = true)) continue
+            val killer = matches[0].second
+            val victim = matches[1].second
+            if (killer.id == victim.id) continue
 
-            val fingerprint = normalizeFeedEvent("${killer.second} > ${victim.second}")
-            visibleEvents[fingerprint] = Triple(killer.second, killer.third, victim.second)
+            val fingerprint = "${killer.id} > ${victim.id}"
+            visibleEvents[fingerprint] = KillFeedEvent(killer.id, killer.name, killer.team, victim.name)
         }
 
         // Award once while a particular feed row remains visible. When it disappears from
@@ -937,24 +960,25 @@ class MainActivity : Activity() {
 
         var awarded = 0
         for ((_, event) in newEvents) {
-            val (killerName, killerTeam, victimName) = event
+            val killerTeam = event.killerTeam
             teamPoints[killerTeam] += 1
-            val killerPlayerIndex = (killerTeam * 4 until killerTeam * 4 + playerCounts[killerTeam])
-                .firstOrNull { playerNames[it].equals(killerName, ignoreCase = true) }
+            val killerPlayerIndex = playerIds.indexOf(event.killerId).takeIf { it >= 0 }
             val editor = scorePreferences.edit()
                 .putInt("team_$killerTeam", teamPoints[killerTeam])
                 .putInt("last_confirmed_team", killerTeam)
             if (killerPlayerIndex != null) {
                 playerKills[killerPlayerIndex] += 1
-                editor.putInt("player_kills_$killerPlayerIndex", playerKills[killerPlayerIndex])
-                    .putInt("last_confirmed_player", killerPlayerIndex)
                 playerMatchKills[killerPlayerIndex] += 1
-                editor.putInt("player_match_kills_$killerPlayerIndex", playerMatchKills[killerPlayerIndex])
+                editor.putInt("player_kills_$killerPlayerIndex", playerKills[killerPlayerIndex])
+                    .putInt("player_total_kills_${event.killerId}", playerKills[killerPlayerIndex])
+                    .putInt("last_confirmed_player", killerPlayerIndex)
+                    .putInt("player_match_kills_$killerPlayerIndex", playerMatchKills[killerPlayerIndex])
             } else {
-                editor.remove("last_confirmed_player")
+                teamPoints[killerTeam] = (teamPoints[killerTeam] - 1).coerceAtLeast(0)
+                editor.putInt("team_$killerTeam", teamPoints[killerTeam]).remove("last_confirmed_player")
             }
             editor.apply()
-            candidate.text = "AUTO +1: $killerName ( ${teamNames[killerTeam]} ) → $victimName"
+            candidate.text = "AUTO +1: ${event.killerName} ( ${teamNames[killerTeam]} ) → ${event.victimName}"
             awarded++
         }
         refreshScoreBoard()
@@ -1259,13 +1283,35 @@ class MainActivity : Activity() {
                     editor.putString("team_name_$index", teamNames[index]).putInt("team_$index", teamPoints[index]).putInt("match_start_points_$index", matchStartPoints[index]).putInt("player_count_$index", playerCounts[index])
                     for (slot in 0 until 4) {
                         val p = index * 4 + slot
-                        editor.putString("player_name_$p", playerNames[p]).putInt("player_kills_$p", playerKills[p]).putInt("player_match_kills_$p", playerMatchKills[p]).putInt("player_match_kills_$p", playerMatchKills[p])
+                        val id = playerIds[p]
+                editor.putString("player_name_$p", playerNames[p])
+                    .putString("player_id_$p", id)
+                    .putInt("player_kills_$p", playerKills[p])
+                    .putInt("player_match_kills_$p", playerMatchKills[p])
+                if (id.isNotBlank()) editor.putInt("player_total_kills_$id", playerKills[p]).putInt("player_match_kills_$p", playerMatchKills[p]).putInt("player_match_kills_$p", playerMatchKills[p])
                     }
                 }
                 editor.apply(); teamAdapter.clear(); teamAdapter.addAll(teamNames.take(activeTeamCount)); teamAdapter.notifyDataSetChanged()
                 if (activeTeamCount > 0) teamSpinner.setSelection(selected.coerceAtMost(activeTeamCount - 1))
                 refreshPlayerNames(); refreshScoreBoard(); status.text = "Status: Team removed. Remaining teams: $activeTeamCount."
             }.show()
+    }
+
+    private fun ensurePlayerId(index: Int): String {
+        if (playerIds[index].isBlank()) {
+            playerIds[index] = "PBO-" + UUID.randomUUID().toString()
+            scorePreferences.edit().putString("player_id_$index", playerIds[index]).apply()
+        }
+        return playerIds[index]
+    }
+
+    private fun normalizePlayerName(value: String): String {
+        val decomposed = Normalizer.normalize(value, Normalizer.Form.NFKD)
+        return decomposed.lowercase()
+            .replace(Regex("\\p{M}+"), "")
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim()
+            .replace(Regex("\\s+"), " ")
     }
 
     private fun removeSelectedPlayer() {
@@ -1280,11 +1326,13 @@ class MainActivity : Activity() {
                 val destination = teamIndex * 4 + slot
                 val source = teamIndex * 4 + slot + 1
                 playerNames[destination] = playerNames[source]
+                playerIds[destination] = playerIds[source]
                 playerKills[destination] = playerKills[source]
                 playerMatchKills[destination] = playerMatchKills[source]
             }
             val lastSlotIndex = teamIndex * 4 + count - 1
             playerNames[lastSlotIndex] = ""
+            playerIds[lastSlotIndex] = ""
             playerKills[lastSlotIndex] = 0
             playerMatchKills[lastSlotIndex] = 0
             playerCounts[teamIndex] = (count - 1).coerceAtLeast(0)
@@ -1368,7 +1416,12 @@ class MainActivity : Activity() {
                     val index = teamIndex * 4 + slot
                     val name = field.text.toString().trim()
                     playerNames[index] = name
-                    editor.putString("player_name_$index", name).putInt("player_kills_$index", playerKills[index]).putInt("player_match_kills_$index", playerMatchKills[index])
+                    val id = if (name.isNotBlank()) ensurePlayerId(index) else playerIds[index]
+                    editor.putString("player_name_$index", name)
+                        .putString("player_id_$index", id)
+                        .putInt("player_kills_$index", playerKills[index])
+                        .putInt("player_match_kills_$index", playerMatchKills[index])
+                    if (id.isNotBlank()) editor.putInt("player_total_kills_$id", playerKills[index])
                 }
                 if (addNewPlayer) playerCounts[teamIndex] = fieldCount
                 editor.putInt("player_count_$teamIndex", playerCounts[teamIndex])
