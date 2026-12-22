@@ -48,7 +48,7 @@ Deno.serve(async (req: Request) => {
     const action = String(body.action ?? "");
 
     // Host-only room controls. The LiveKit API secret never leaves this function.
-    if (action === "mute" || action === "remove") {
+    if (action === "list" || action === "mute" || action === "remove") {
       const hostKey = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
       if (!hostKey) return reply({ error: "Missing host authorization" }, 401);
       const hostHash = await sha256(hostKey);
@@ -67,6 +67,22 @@ Deno.serve(async (req: Request) => {
       }
 
       const roomService = new RoomServiceClient(livekitUrl, livekitKey, livekitSecret);
+      if (action === "list") {
+        const participants = await roomService.listParticipants(roomName);
+        return reply({
+          ok: true,
+          participants: participants.map((participant) => ({
+            identity: participant.identity,
+            name: participant.name,
+            tracks: (participant.tracks ?? []).map((track) => ({
+              sid: track.sid,
+              source: String(track.source),
+              type: String(track.type),
+              muted: track.muted === true,
+            })),
+          })),
+        });
+      }
       if (action === "remove") {
         await roomService.removeParticipant(roomName, identity);
         return reply({ ok: true, removed: identity });
