@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { AccessToken, RoomServiceClient } from "npm:livekit-server-sdk@2.21.0";
+import { AccessToken, RoomServiceClient, TrackSource } from "npm:livekit-server-sdk@2.21.0";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -148,7 +148,7 @@ Deno.serve(async (req: Request) => {
         canPublish: true,
         canPublishData: false,
         canSubscribe: true,
-        canPublishSources: ["camera", "microphone"],
+        canPublishSources: [TrackSource.CAMERA, TrackSource.MICROPHONE],
       });
       return reply({
         ok: true,
