@@ -61,6 +61,9 @@ class MainActivity : Activity() {
     private val playerMatchKills = IntArray(64)
     private val playerCounts = IntArray(16)
     private lateinit var scorePreferences: SharedPreferences
+    private lateinit var mainScorePreferences: SharedPreferences
+    private lateinit var modeButton: Button
+    private var isPracticeMode = false
     private var candidateReady = false
     private var activeTeamCount = 0
     private var currentMatch = 1
@@ -97,41 +100,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        scorePreferences = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
-        activeTeamCount = scorePreferences.getInt("active_team_count", 0).coerceIn(0, 16)
-        currentMatch = scorePreferences.getInt("current_match", 1).coerceAtLeast(1)
-        matchEnded = scorePreferences.getBoolean("match_ended", false)
-        val savedEliminations = scorePreferences.getString("elimination_order_$currentMatch", "").orEmpty()
-        eliminationOrder.addAll(savedEliminations.split(",").mapNotNull { it.toIntOrNull() }.filter { it in 0..15 }.distinct())
-        for (index in teamPoints.indices) {
-            teamPoints[index] = scorePreferences.getInt("team_$index", 0)
-            matchStartPoints[index] = scorePreferences.getInt("match_start_points_$index", 0)
-            teamNames[index] = scorePreferences.getString("team_name_$index", teamNames[index]) ?: teamNames[index]
-            var savedPlayerCount = scorePreferences.getInt("player_count_$index", -1)
-            for (slot in 0 until 4) {
-                val playerIndex = index * 4 + slot
-                playerNames[playerIndex] = scorePreferences.getString("player_name_$playerIndex", "") ?: ""
-                val savedId = scorePreferences.getString("player_id_$playerIndex", "").orEmpty()
-                playerIds[playerIndex] = if (playerNames[playerIndex].isNotBlank()) {
-                    savedId.ifBlank { "PBO-" + UUID.randomUUID().toString() }
-                } else savedId
-                val id = playerIds[playerIndex]
-                playerKills[playerIndex] = if (id.isNotBlank()) {
-                    scorePreferences.getInt("player_total_kills_$id", scorePreferences.getInt("player_kills_$playerIndex", 0))
-                } else scorePreferences.getInt("player_kills_$playerIndex", 0)
-                playerMatchKills[playerIndex] = scorePreferences.getInt("player_match_kills_$playerIndex", 0)
-                if (id.isNotBlank()) {
-                    scorePreferences.edit()
-                        .putString("player_id_$playerIndex", id)
-                        .putInt("player_total_kills_$id", playerKills[playerIndex])
-                        .apply()
-                }
-            }
-            if (savedPlayerCount < 0) {
-                savedPlayerCount = (0 until 4).count { slot -> playerNames[index * 4 + slot].isNotBlank() }
-            }
-            playerCounts[index] = savedPlayerCount.coerceIn(0, 4)
-        }
+        mainScorePreferences = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
+        isPracticeMode = mainScorePreferences.getBoolean("active_data_mode_practice", false)
+        scorePreferences = if (isPracticeMode) getSharedPreferences("pbcc_practice_scores", MODE_PRIVATE) else mainScorePreferences
+        loadActiveDataState()
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -248,7 +220,11 @@ class MainActivity : Activity() {
             text = "UNDO LAST POINT"
             setOnClickListener { undoLastPoint() }
         }
-        matchStatus = label("CURRENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD", 15f, 0xFFF3C45B.toInt())
+        matchStatus = label(if (isPracticeMode) "PRACTICE MATCH: $currentMatch · SEPARATE PRACTICE POINTS" else "TOURNAMENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD", 15f, 0xFFF3C45B.toInt())
+        modeButton = Button(this).apply {
+            text = if (isPracticeMode) "SWITCH TO MAIN TOURNAMENT" else "SWITCH TO PRACTICE MATCH"
+            setOnClickListener { switchDataMode() }
+        }
         val nextMatch = Button(this).apply {
             text = "START NEXT MATCH · KEEP TOTAL POINTS"
             setOnClickListener { startNextMatch() }
@@ -272,7 +248,7 @@ class MainActivity : Activity() {
         cloudTokenInput = EditText(this).apply { hint = "Private Cloud Sync Key"; inputType = 129; setText(scorePreferences.getString("cloud_sync_key", "")) }
         cloudDayInput = EditText(this).apply { hint = "Tournament Day (1-3)"; inputType = 2; setText(scorePreferences.getInt("cloud_day", 1).toString()) }
         cloudMatchInput = EditText(this).apply { hint = "Match Number (1-10)"; inputType = 2; setText(scorePreferences.getInt("cloud_match", 1).toString()) }
-        val saveCloud = Button(this).apply { text = "SAVE CLOUD SYNC SETTINGS"; setOnClickListener { scorePreferences.edit().putString("cloud_sync_key", cloudTokenInput.text.toString().trim()).putInt("cloud_day", cloudDayInput.text.toString().toIntOrNull() ?: 1).putInt("cloud_match", cloudMatchInput.text.toString().toIntOrNull() ?: 1).apply(); status.text = "Cloud sync settings saved on this phone." } }
+        val saveCloud = Button(this).apply { text = "SAVE CLOUD SYNC SETTINGS"; setOnClickListener { if (isPracticeMode) { status.text = "Cloud publishing is disabled in Practice Match. Practice scores stay private on this phone."; return@setOnClickListener }; scorePreferences.edit().putString("cloud_sync_key", cloudTokenInput.text.toString().trim()).putInt("cloud_day", cloudDayInput.text.toString().toIntOrNull() ?: 1).putInt("cloud_match", cloudMatchInput.text.toString().toIntOrNull() ?: 1).apply(); status.text = "Cloud sync settings saved on this phone." } }
 
         val backupData = Button(this).apply {
             text = "BACKUP ALL PBO DATA · SAVE FILE"
@@ -320,6 +296,7 @@ class MainActivity : Activity() {
         val note = label("AUTO MODE: A point is added when OCR reads at least two registered player names on one kill-feed line. The first name is treated as the killer. Test in a room match: OCR can misread names or order. Clearing app data or reinstalling may erase saved scores.", 13f)
         layout.addView(title)
         layout.addView(status)
+        layout.addView(modeButton)
         layout.addView(start)
         layout.addView(stop)
         layout.addView(showOverlay)
@@ -395,6 +372,62 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun loadActiveDataState() {
+        activeTeamCount = scorePreferences.getInt("active_team_count", 0).coerceIn(0, 16)
+        currentMatch = scorePreferences.getInt("current_match", 1).coerceAtLeast(1)
+        matchEnded = scorePreferences.getBoolean("match_ended", false)
+        eliminationOrder.clear()
+        val savedEliminations = scorePreferences.getString("elimination_order_$currentMatch", "").orEmpty()
+        eliminationOrder.addAll(savedEliminations.split(",").mapNotNull { it.toIntOrNull() }.filter { it in 0..15 }.distinct())
+        for (index in teamPoints.indices) {
+            teamPoints[index] = scorePreferences.getInt("team_$index", 0)
+            matchStartPoints[index] = scorePreferences.getInt("match_start_points_$index", 0)
+            teamNames[index] = scorePreferences.getString("team_name_$index", "Team %02d".format(index + 1)) ?: "Team %02d".format(index + 1)
+            var savedPlayerCount = scorePreferences.getInt("player_count_$index", -1)
+            for (slot in 0 until 4) {
+                val playerIndex = index * 4 + slot
+                playerNames[playerIndex] = scorePreferences.getString("player_name_$playerIndex", "") ?: ""
+                val savedId = scorePreferences.getString("player_id_$playerIndex", "").orEmpty()
+                playerIds[playerIndex] = if (playerNames[playerIndex].isNotBlank()) savedId.ifBlank { "PBO-" + UUID.randomUUID().toString() } else savedId
+                val id = playerIds[playerIndex]
+                playerKills[playerIndex] = if (id.isNotBlank()) scorePreferences.getInt("player_total_kills_$id", scorePreferences.getInt("player_kills_$playerIndex", 0)) else scorePreferences.getInt("player_kills_$playerIndex", 0)
+                playerMatchKills[playerIndex] = scorePreferences.getInt("player_match_kills_$playerIndex", 0)
+                if (id.isNotBlank()) scorePreferences.edit().putString("player_id_$playerIndex", id).putInt("player_total_kills_$id", playerKills[playerIndex]).apply()
+            }
+            if (savedPlayerCount < 0) savedPlayerCount = (0 until 4).count { slot -> playerNames[index * 4 + slot].isNotBlank() }
+            playerCounts[index] = savedPlayerCount.coerceIn(0, 4)
+        }
+        activeFeedEvents.clear()
+        pendingFeedSightings.clear()
+        missingFeedSightings.clear()
+        candidateFingerprint = ""
+        candidateReady = false
+        resultScreenSightings = 0
+        lobbyScreenSightings = 0
+    }
+
+    private fun switchDataMode() {
+        isPracticeMode = !isPracticeMode
+        mainScorePreferences.edit().putBoolean("active_data_mode_practice", isPracticeMode).apply()
+        scorePreferences = if (isPracticeMode) getSharedPreferences("pbcc_practice_scores", MODE_PRIVATE) else mainScorePreferences
+        loadActiveDataState()
+        if (::teamAdapter.isInitialized) {
+            teamAdapter.clear()
+            teamAdapter.addAll(teamNames.take(activeTeamCount))
+            teamAdapter.notifyDataSetChanged()
+            if (activeTeamCount > 0) teamSpinner.setSelection(0)
+        }
+        if (::matchStatus.isInitialized) matchStatus.text = if (isPracticeMode) "PRACTICE MATCH: $currentMatch · SEPARATE PRACTICE POINTS" else "TOURNAMENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD"
+        if (::modeButton.isInitialized) modeButton.text = if (isPracticeMode) "SWITCH TO MAIN TOURNAMENT" else "SWITCH TO PRACTICE MATCH"
+        if (::cloudTokenInput.isInitialized) cloudTokenInput.setText(scorePreferences.getString("cloud_sync_key", ""))
+        if (::cloudDayInput.isInitialized) cloudDayInput.setText(scorePreferences.getInt("cloud_day", 1).toString())
+        if (::cloudMatchInput.isInitialized) cloudMatchInput.setText(scorePreferences.getInt("cloud_match", 1).toString())
+        if (::candidate.isInitialized) candidate.text = if (isPracticeMode) "PRACTICE MODE · Scores stay separate from the main tournament." else "MAIN TOURNAMENT MODE · Official tournament data."
+        refreshPlayerNames()
+        refreshScoreBoard()
+        status.text = if (isPracticeMode) "Practice Match is active. Teams, players, kills and points are separate from the main tournament." else "Main Tournament is active. Official tournament data is unchanged."
+    }
 
     private fun startYouTubeLive() {
         val server = youtubeServerInput.text.toString().trim().trimEnd('/')
@@ -623,7 +656,8 @@ class MainActivity : Activity() {
                 val playerText = if (roster.isEmpty()) "" else " | " + roster.joinToString(", ")
                 "${rank + 1}. ${teamNames[index]} — ${teamPoints[index]} points$playerText"
             }
-        val message = "PUNJAB BGMI CHAMPIONS\nMATCH $currentMatch · OVERALL LEADERBOARD\n\n" +
+        val boardTitle = if (isPracticeMode) "PRACTICE MATCH $currentMatch · LIVE LEADERBOARD" else "MATCH $currentMatch · OVERALL LEADERBOARD"
+        val message = "PUNJAB BGMI CHAMPIONS\n$boardTitle\n\n" +
             lines.joinToString("\n") +
             "\n\nScoring: 1 Kill = 1 Point"
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -636,6 +670,10 @@ class MainActivity : Activity() {
     }
 
     private fun shareFinalResult() {
+        if (isPracticeMode) {
+            status.text = "Practice results are separate. Switch to Main Tournament to share the official final result."
+            return
+        }
         if (activeTeamCount == 0) {
             status.text = "Status: Add teams before creating the final result."
             return
@@ -693,6 +731,7 @@ class MainActivity : Activity() {
         syncEliminationToCloud(team, position)
     }
     private fun syncEliminationToCloud(team: Int, position: Int) {
+        if (isPracticeMode) return
         val token = scorePreferences.getString("cloud_sync_key", "").orEmpty().trim()
         if (token.isBlank()) { status.text = "Elimination saved on phone. Add Cloud Sync Key to publish it live."; return }
         val day = scorePreferences.getInt("cloud_day", 1).coerceIn(1, 3)
@@ -987,6 +1026,7 @@ class MainActivity : Activity() {
     }
 
     private fun syncLiveSnapshotToCloud() {
+        if (isPracticeMode) return
         val token = scorePreferences.getString("cloud_sync_key", "").orEmpty().trim()
         if (token.isBlank() || activeTeamCount == 0) return
         val day = scorePreferences.getInt("cloud_day", 1).coerceIn(1, 3)
@@ -1119,7 +1159,7 @@ class MainActivity : Activity() {
         candidateReady = false
         candidate.text = "New match started. Waiting for fresh kill-feed rows."
         editor.putInt("current_match", currentMatch).apply()
-        matchStatus.text = "CURRENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD"
+        matchStatus.text = if (isPracticeMode) "PRACTICE MATCH: $currentMatch · SEPARATE PRACTICE POINTS" else "TOURNAMENT MATCH: $currentMatch · TOTAL POINTS CARRY FORWARD"
         status.text = "Status: Match $currentMatch started. Previous match saved separately; total points unchanged."
         syncLiveSnapshotToCloud()
     }
@@ -1198,7 +1238,7 @@ class MainActivity : Activity() {
                 missingFeedSightings.clear()
                 candidateFingerprint = ""
                 candidateReady = false
-                matchStatus.text = "CURRENT MATCH: 1 · TOTAL POINTS CARRY FORWARD"
+                matchStatus.text = if (isPracticeMode) "PRACTICE MATCH: 1 · SEPARATE PRACTICE POINTS" else "TOURNAMENT MATCH: 1 · TOTAL POINTS CARRY FORWARD"
                 val editor = scorePreferences.edit().putInt("current_match", currentMatch).putBoolean("match_ended", false).remove("last_confirmed_team")
                 for (match in 1..100) {
                     editor.remove("match_history_$match")
