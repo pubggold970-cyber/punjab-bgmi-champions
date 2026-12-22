@@ -140,7 +140,7 @@ Deno.serve(async (req: Request) => {
       const guestToken = new AccessToken(livekitKey, livekitSecret, {
         identity,
         name: cleanName(body.name),
-        ttl: "20m",
+        ttl: "4h",
       });
       guestToken.addGrant({
         roomJoin: true,
