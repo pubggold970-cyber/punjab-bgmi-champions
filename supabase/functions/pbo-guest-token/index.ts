@@ -69,9 +69,10 @@ Deno.serve(async (req: Request) => {
       const roomService = new RoomServiceClient(livekitUrl, livekitKey, livekitSecret);
       if (action === "list") {
         const participants = await roomService.listParticipants(roomName);
+        const guests = participants.filter((participant) => !participant.identity.startsWith("host-"));
         return reply({
           ok: true,
-          participants: participants.map((participant) => ({
+          participants: guests.map((participant) => ({
             identity: participant.identity,
             name: participant.name,
             tracks: (participant.tracks ?? []).map((track) => ({
