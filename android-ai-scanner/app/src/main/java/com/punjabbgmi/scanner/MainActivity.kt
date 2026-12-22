@@ -27,10 +27,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.ByteBuffer
 import java.text.Normalizer
 import java.util.UUID
 import io.livekit.android.LiveKit
 import io.livekit.android.room.Room
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.events.collect
+import io.livekit.android.room.track.RemoteAudioTrack
+import livekit.org.webrtc.AudioTrackSink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,6 +59,8 @@ class MainActivity : Activity() {
     private var pendingLiveUrl = ""
     private var guestCommentaryRoom: Room? = null
     private var guestCommentaryJob: Job? = null
+    private var guestCommentaryEventsJob: Job? = null
+    private val guestAudioSinks = mutableMapOf<String, Pair<RemoteAudioTrack, AudioTrackSink>>()
     private lateinit var guestCommentaryPanel: TextView
     private lateinit var youtubeServerInput: EditText
     private lateinit var youtubeKeyInput: EditText
@@ -490,12 +497,49 @@ class MainActivity : Activity() {
                     }
                     val room = LiveKit.create(applicationContext)
                     guestCommentaryJob?.cancel()
+                    guestCommentaryEventsJob?.cancel()
+                    guestCommentaryEventsJob = CoroutineScope(Dispatchers.Main).launch {
+                        room.events.collect { event ->
+                            when (event) {
+                                is RoomEvent.TrackSubscribed -> {
+                                    val remoteAudio = event.track as? RemoteAudioTrack
+                                    if (remoteAudio != null) {
+                                        val sink = object : AudioTrackSink {
+                                            override fun onData(audioData: ByteBuffer, bitsPerSample: Int, sampleRate: Int, channels: Int, frames: Int) {
+                                                PboGuestAudioBridge.submitPcm16(audioData, bitsPerSample, sampleRate, channels, frames)
+                                            }
+                                        }
+                                        remoteAudio.setVolume(0.0)
+                                        remoteAudio.addSink(sink)
+                                        val key = remoteAudio.sid ?: event.participant.identity.value
+                                        guestAudioSinks.put(key, remoteAudio to sink)?.let { (oldTrack, oldSink) -> oldTrack.removeSink(oldSink) }
+                                        guestCommentaryPanel.post { guestCommentaryPanel.text = "Guest audio connected. INVITE CODE: $invite" }
+                                    }
+                                }
+                                is RoomEvent.TrackUnsubscribed -> {
+                                    val remoteAudio = event.track as? RemoteAudioTrack
+                                    if (remoteAudio != null) {
+                                        val key = remoteAudio.sid ?: event.participant.identity.value
+                                        guestAudioSinks.remove(key)?.let { (track, sink) -> track.removeSink(sink) }
+                                    }
+                                }
+                                is RoomEvent.Disconnected -> {
+                                    guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
+                                    guestAudioSinks.clear()
+                                }
+                                else -> Unit
+                            }
+                        }
+                    }
                     guestCommentaryJob = CoroutineScope(Dispatchers.Main).launch {
                         try {
                             room.connect(serverUrl, token)
                             guestCommentaryRoom = room
-                            guestCommentaryPanel.text = "INVITE CODE: $invite\nHost connected. Share this code with your commentator."
+                            guestCommentaryPanel.text = "INVITE CODE: $invite\nHost connected. Guest audio will be routed into YouTube Live when streaming."
                         } catch (error: Exception) {
+                            guestCommentaryEventsJob?.cancel()
+                            guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
+                            guestAudioSinks.clear()
                             guestCommentaryPanel.text = "Invite created, but host connection failed: ${error.message ?: "connection error"}. Do not share this code yet."
                             try { room.disconnect() } catch (_: Exception) {}
                         }
