@@ -50,7 +50,7 @@ video{width:100%;aspect-ratio:16/9;object-fit:cover;background:#02070c;border-ra
    if (!window.LivekitClient) { status("LiveKit connection library did not load. Refresh and try again."); return; }
    $("joinBtn").disabled = true; status("Checking invitation…");
    try {
-     const response = await fetch(endpoint, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"join",code,name})});
+     const response = await fetch(endpoint, {method:"POST",headers:{"Content-Type":"application/json","apikey":"sb_publishable_QVM0ZrTt7vlq7bNSmQgIrw_m9GqAm2M"},body:JSON.stringify({action:"join",code,name})});
      const data = await response.json();
      if (!response.ok || !data.token) throw new Error(data.error || "Could not join the room.");
      room = new LivekitClient.Room({adaptiveStream:true,dynacast:true});
