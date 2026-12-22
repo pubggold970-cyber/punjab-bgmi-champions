@@ -39,4 +39,4 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Compile debug APK (no signing or release)
-        run: gradle -p android-ai-scanner :app:assembleDebug
+        run: gradle -p android-ai-scanner clean :app:assembleDebug --no-build-cache
