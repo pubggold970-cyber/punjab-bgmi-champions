@@ -511,7 +511,7 @@ class MainActivity : Activity() {
                                         }
                                         remoteAudio.setVolume(0.0)
                                         remoteAudio.addSink(sink)
-                                        val key = remoteAudio.sid ?: event.participant.identity.value
+                                        val key = remoteAudio.sid ?: event.participant.identity?.value ?: remoteAudio.hashCode().toString()
                                         guestAudioSinks.put(key, remoteAudio to sink)?.let { (oldTrack, oldSink) -> oldTrack.removeSink(oldSink) }
                                         guestCommentaryPanel.post { guestCommentaryPanel.text = "Guest audio connected. INVITE CODE: $invite" }
                                     }
