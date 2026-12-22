@@ -29,6 +29,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.text.Normalizer
 import java.util.UUID
+import io.livekit.android.LiveKit
+import io.livekit.android.room.Room
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
@@ -46,6 +52,9 @@ class MainActivity : Activity() {
     private val youtubeLiveRequestCode = 705
     private val microphonePermissionCode = 706
     private var pendingLiveUrl = ""
+    private var guestCommentaryRoom: Room? = null
+    private var guestCommentaryJob: Job? = null
+    private lateinit var guestCommentaryPanel: TextView
     private lateinit var youtubeServerInput: EditText
     private lateinit var youtubeKeyInput: EditText
     private val PBO_BACKUP_CREATE_REQUEST = 703
@@ -170,6 +179,11 @@ class MainActivity : Activity() {
                     requestScreenCapture(manager)
                 }, 1200L)
             }
+        }
+        guestCommentaryPanel = panel("Guest Commentary is not connected.")
+        val createGuestInvite = Button(this).apply {
+            text = "CREATE GUEST COMMENTARY INVITE"
+            setOnClickListener { createGuestCommentaryInvite() }
         }
         val openBgmi = Button(this).apply {
             text = "OPEN BGMI + SHOW TEAM LEADERBOARD"
@@ -308,6 +322,9 @@ class MainActivity : Activity() {
         layout.addView(youtubeKeyInput)
         layout.addView(startYouTubeLive)
         layout.addView(stopYouTubeLive)
+        layout.addView(label("GUEST COMMENTARY", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(createGuestInvite)
+        layout.addView(guestCommentaryPanel)
         layout.addView(openBgmi)
         layout.addView(label("LATEST SCREEN TEXT · ON-DEVICE OCR", 14f, 0xFFF3C45B.toInt()))
         layout.addView(recognized)
@@ -427,6 +444,67 @@ class MainActivity : Activity() {
         refreshPlayerNames()
         refreshScoreBoard()
         status.text = if (isPracticeMode) "Practice Match is active. Teams, players, kills and points are separate from the main tournament." else "Main Tournament is active. Official tournament data is unchanged."
+    }
+
+    private fun createGuestCommentaryInvite() {
+        val hostKey = mainScorePreferences.getString("cloud_sync_key", "").orEmpty().trim()
+        if (hostKey.isBlank()) {
+            guestCommentaryPanel.text = "Set up PBO Cloud Sync first. The private Cloud Sync key authorizes the host."
+            return
+        }
+        if (guestCommentaryRoom != null) {
+            guestCommentaryPanel.text = "A Guest Commentary room is already connected. End that room before creating another."
+            return
+        }
+        guestCommentaryPanel.text = "Creating a private invitation…"
+        thread(name = "pbo-guest-room-create") {
+            var responseCode = 0
+            var responseText = ""
+            try {
+                val connection = (URL("https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbo-guest-token").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 15000
+                    readTimeout = 20000
+                    doOutput = true
+                    setRequestProperty("Authorization", "Bearer $hostKey")
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("apikey", "sb_publishable_QVM0ZrTt7vlq7bNSmQgIrw_m9GqAm2M")
+                }
+                connection.outputStream.use { it.write("{\"action\":\"create\"}".toByteArray(Charsets.UTF_8)) }
+                responseCode = connection.responseCode
+                val source = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+                responseText = source?.bufferedReader()?.use { it.readText() }.orEmpty()
+                connection.disconnect()
+            } catch (error: Exception) {
+                responseText = error.message ?: "Network error"
+            }
+            runOnUiThread {
+                try {
+                    val data = JSONObject(responseText)
+                    val invite = data.optString("guest_code")
+                    val serverUrl = data.optString("server_url")
+                    val token = data.optString("host_token")
+                    if (responseCode !in 200..299 || invite.isBlank() || serverUrl.isBlank() || token.isBlank()) {
+                        guestCommentaryPanel.text = "Could not create invite: " + data.optString("error", responseText.take(180))
+                        return@runOnUiThread
+                    }
+                    val room = LiveKit.create(applicationContext)
+                    guestCommentaryJob?.cancel()
+                    guestCommentaryJob = CoroutineScope(Dispatchers.Main).launch {
+                        try {
+                            room.connect(serverUrl, token)
+                            guestCommentaryRoom = room
+                            guestCommentaryPanel.text = "INVITE CODE: $invite\nHost connected. Share this code with your commentator."
+                        } catch (error: Exception) {
+                            guestCommentaryPanel.text = "Invite created, but host connection failed: ${error.message ?: "connection error"}. Do not share this code yet."
+                            try { room.disconnect() } catch (_: Exception) {}
+                        }
+                    }
+                } catch (error: Exception) {
+                    guestCommentaryPanel.text = "Guest invite response could not be read: ${error.message ?: "invalid response"}"
+                }
+            }
+        }
     }
 
     private fun startYouTubeLive() {
