@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'android-ai-scanner/**'
+      - 'supabase/functions/pbo-guest-token/**'
+      - 'guest-commentary.html'
       - '.github/workflows/pbo-pr-build.yml'
   workflow_dispatch:
 
@@ -11,6 +13,16 @@ permissions:
   contents: read
 
 jobs:
+  edge-function-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check guest token Edge Function
+        run: deno check supabase/functions/pbo-guest-token/index.ts
+
   android-debug:
     runs-on: ubuntu-latest
     steps:
