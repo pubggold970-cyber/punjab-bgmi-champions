@@ -505,13 +505,13 @@ class MainActivity : Activity() {
                                     val remoteAudio = event.track as? RemoteAudioTrack
                                     if (remoteAudio != null) {
                                         val sink = object : AudioTrackSink {
-                                            override fun onData(audioData: ByteBuffer, bitsPerSample: Int, sampleRate: Int, channels: Int, frames: Int) {
-                                                PboGuestAudioBridge.submitPcm16(audioData, bitsPerSample, sampleRate, channels, frames)
+                                            override fun onData(audioData: ByteBuffer, bitsPerSample: Int, sampleRate: Int, numberOfChannels: Int, numberOfFrames: Int, absoluteCaptureTimestampMs: Long) {
+                                                PboGuestAudioBridge.submitPcm16(audioData, bitsPerSample, sampleRate, numberOfChannels, numberOfFrames)
                                             }
                                         }
                                         remoteAudio.setVolume(0.0)
                                         remoteAudio.addSink(sink)
-                                        val key = remoteAudio.sid ?: event.participant.identity?.value ?: remoteAudio.hashCode().toString()
+                                        val key = remoteAudio.sid ?: remoteAudio.hashCode().toString()
                                         guestAudioSinks.put(key, remoteAudio to sink)?.let { (oldTrack, oldSink) -> oldTrack.removeSink(oldSink) }
                                         guestCommentaryPanel.post { guestCommentaryPanel.text = "Guest audio connected. INVITE CODE: $invite" }
                                     }
