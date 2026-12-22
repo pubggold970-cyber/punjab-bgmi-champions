@@ -14,7 +14,6 @@ import android.os.Build
 import android.os.IBinder
 import android.content.pm.ServiceInfo
 import com.pedro.common.ConnectChecker
-import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
 import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.library.generic.GenericStream
@@ -33,6 +32,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
 
     private var projection: MediaProjection? = null
     private var stream: GenericStream? = null
+    private var guestMixSource: PboGuestMixAudioSource? = null
     private var stopped = false
     private val micToggleReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) { toggleMicrophone() }
@@ -86,11 +86,14 @@ class YouTubeLiveService : Service(), ConnectChecker {
                 }
             }, android.os.Handler(mainLooper))
 
-            val encoder = GenericStream(this, this, NoVideoSource(), MicrophoneSource())
+            val mixer = PboGuestMixAudioSource()
+            val encoder = GenericStream(this, this, NoVideoSource(), mixer)
             val videoReady = encoder.prepareVideo(854, 480, 650_000, rotation = 0)
             val audioReady = encoder.prepareAudio(32000, true, 64000, echoCanceler = true, noiseSuppressor = true)
             if (!videoReady || !audioReady) throw IllegalStateException("This phone could not prepare video/audio encoding")
             encoder.changeVideoSource(ScreenSource(applicationContext, projection!!))
+            guestMixSource = mixer
+            PboGuestAudioBridge.attach(mixer)
             stream = encoder
             update("Connecting to YouTube…")
             encoder.startStream(endpoint)
@@ -118,22 +121,20 @@ class YouTubeLiveService : Service(), ConnectChecker {
     }
 
     private fun toggleMicrophone() {
-        val microphone = stream?.audioSource as? MicrophoneSource ?: run {
+        val microphone = guestMixSource ?: run {
             update("Microphone control is unavailable.")
             return
         }
-        if (microphone.isMuted()) {
-            microphone.unMute()
-            update("LIVE · Microphone ON")
-        } else {
-            microphone.mute()
-            update("LIVE · Microphone OFF")
-        }
+        val muted = microphone.isHostMicrophoneMuted()
+        microphone.setHostMicrophoneMuted(!muted)
+        update(if (muted) "LIVE · Microphone ON" else "LIVE · Microphone OFF")
     }
 
     private fun stopLive() {
         if (stopped) return
         stopped = true
+        guestMixSource?.let { PboGuestAudioBridge.detach(it) }
+        guestMixSource = null
         try { stream?.stopStream() } catch (_: Exception) {}
         try { stream?.release() } catch (_: Exception) {}
         stream = null
