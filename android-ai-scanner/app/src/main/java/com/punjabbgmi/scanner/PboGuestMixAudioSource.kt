@@ -83,13 +83,15 @@ class PboGuestMixAudioSource(
     }
 
     private fun emitMixedFrame(guestFrame: Frame) {
+        if (guestFrame.size <= 0 || guestFrame.offset < 0 ||
+            guestFrame.offset + guestFrame.size > guestFrame.buffer.size) return
         val guestBytes = guestFrame.buffer.copyOfRange(guestFrame.offset, guestFrame.offset + guestFrame.size)
         val micBytes = takeMicrophoneBytes(guestFrame.size)
         val mixed = ByteArray(guestFrame.size)
         var index = 0
         while (index + 1 < mixed.size) {
-            val guestRaw = (guestBytes[index].toInt() and 0xFF) or (guestBytes[index + 1].toInt() shl 8)
-            val micRaw = (micBytes[index].toInt() and 0xFF) or (micBytes[index + 1].toInt() shl 8)
+            val guestRaw = (guestBytes[index].toInt() and 0xFF) or ((guestBytes[index + 1].toInt() and 0xFF) shl 8)
+            val micRaw = (micBytes[index].toInt() and 0xFF) or ((micBytes[index + 1].toInt() and 0xFF) shl 8)
             val guestSample = if (guestRaw >= 0x8000) guestRaw - 0x10000 else guestRaw
             val micSample = if (micRaw >= 0x8000) micRaw - 0x10000 else micRaw
             val sum = (guestSample + micSample).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
