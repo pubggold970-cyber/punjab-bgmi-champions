@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { AccessToken } from "npm:livekit-server-sdk@2.21.0";
+import { AccessToken, RoomServiceClient } from "npm:livekit-server-sdk@2.21.0";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -46,6 +46,41 @@ Deno.serve(async (req: Request) => {
     const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const body = await req.json();
     const action = String(body.action ?? "");
+
+    // Host-only room controls. The LiveKit API secret never leaves this function.
+    if (action === "mute" || action === "remove") {
+      const hostKey = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+      if (!hostKey) return reply({ error: "Missing host authorization" }, 401);
+      const hostHash = await sha256(hostKey);
+      const roomName = String(body.room_name ?? "").trim();
+      const identity = String(body.identity ?? "").trim();
+      if (!roomName || !identity) return reply({ error: "Missing room or participant" }, 400);
+
+      const { data: hostRoom, error: hostRoomError } = await db
+        .from("pbo_guest_rooms")
+        .select("room_name,expires_at,revoked_at")
+        .eq("room_name", roomName)
+        .eq("host_token_hash", hostHash)
+        .maybeSingle();
+      if (hostRoomError || !hostRoom || hostRoom.revoked_at || Date.parse(hostRoom.expires_at) <= Date.now()) {
+        return reply({ error: "Unauthorized host or expired room" }, 403);
+      }
+
+      const roomService = new RoomServiceClient(livekitUrl, livekitKey, livekitSecret);
+      if (action === "remove") {
+        await roomService.removeParticipant(roomName, identity);
+        return reply({ ok: true, removed: identity });
+      }
+
+      const trackSid = String(body.track_sid ?? "").trim();
+      const muted = body.muted === true;
+      if (!trackSid) return reply({ error: "Missing track SID" }, 400);
+      const participant = await roomService.getParticipant(roomName, identity);
+      const ownsTrack = participant.tracks?.some((track) => track.sid === trackSid);
+      if (!ownsTrack) return reply({ error: "Track does not belong to this participant" }, 404);
+      await roomService.mutePublishedTrack(roomName, identity, trackSid, muted);
+      return reply({ ok: true, identity, track_sid: trackSid, muted });
+    }
 
     if (action === "create") {
       const hostKey = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
