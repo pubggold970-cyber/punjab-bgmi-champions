@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   build:
+    # Never publish the stable v0.5.7 release from feature branches.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
