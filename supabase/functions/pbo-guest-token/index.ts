@@ -54,7 +54,7 @@ Deno.serve(async (req: Request) => {
       const hostHash = await sha256(hostKey);
       const roomName = String(body.room_name ?? "").trim();
       const identity = String(body.identity ?? "").trim();
-      if (!roomName || !identity) return reply({ error: "Missing room or participant" }, 400);
+      if (!roomName || (action !== "list" && !identity)) return reply({ error: "Missing room or participant" }, 400);
 
       const { data: hostRoom, error: hostRoomError } = await db
         .from("pbo_guest_rooms")
