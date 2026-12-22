@@ -339,7 +339,7 @@ class MainActivity : Activity() {
         layout.addView(label("DATA SAFETY · BACKUP BEFORE APP REINSTALL", 14f, 0xFFF3C45B.toInt()))
         layout.addView(backupData)
         layout.addView(restoreData)
-        layout.addView(label("LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(label(if (isPracticeMode) "PRACTICE LIVE POINTS · KILLS + PLACEMENT" else "LIVE POINTS · 1 KILL = 1 POINT", 14f, 0xFFF3C45B.toInt()))
         layout.addView(scoreBoard)
         val bottomStatsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -702,6 +702,17 @@ class MainActivity : Activity() {
         status.text = "Status: Final result ready to share. Points have not been changed."
     }
 
+    private fun placementPointsFor(place: Int): Int = when (place) {
+        1 -> 10
+        2 -> 6
+        3 -> 5
+        4 -> 4
+        5 -> 3
+        6 -> 2
+        7 -> 1
+        else -> 0
+    }
+
     // Map an OCR elimination banner to exactly one registered team/player.
     private fun processAutomaticElimination(text: String) {
         if (activeTeamCount == 0) return
@@ -720,8 +731,11 @@ class MainActivity : Activity() {
         if (team in eliminationOrder) return
         eliminationOrder.add(team)
         val position = (activeTeamCount - eliminationOrder.size + 1).coerceAtLeast(1)
+        val placementPoints = if (isPracticeMode) placementPointsFor(position) else 0
+        if (placementPoints > 0) teamPoints[team] += placementPoints
         scorePreferences.edit()
             .putString("elimination_order_$currentMatch", eliminationOrder.joinToString(","))
+            .putInt("team_$team", teamPoints[team])
             .putInt("eliminated_rank_${currentMatch}_$team", position)
             .putInt("last_eliminated_team", team)
             .putInt("last_eliminated_rank", position)
@@ -818,6 +832,11 @@ class MainActivity : Activity() {
 
         // Count this completed match once for every active team. Only award a win
         // when a registered player name is actually visible on the result screen.
+        if (isPracticeMode && winnerTeam != null && !scorePreferences.getBoolean("practice_winner_awarded_match_$currentMatch", false)) {
+            teamPoints[winnerTeam] += placementPointsFor(1)
+            scorePreferences.edit().putInt("team_$winnerTeam", teamPoints[winnerTeam])
+                .putBoolean("practice_winner_awarded_match_$currentMatch", true).apply()
+        }
         val editor = scorePreferences.edit()
         for (team in 0 until activeTeamCount) {
             val matches = scorePreferences.getInt("team_matches_$team", 0) + 1
