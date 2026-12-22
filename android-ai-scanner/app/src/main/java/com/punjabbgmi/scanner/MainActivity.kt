@@ -548,7 +548,15 @@ class MainActivity : Activity() {
                         try {
                             room.connect(serverUrl, token)
                             guestCommentaryRoom = room
-                            guestCommentaryPanel.text = "INVITE CODE: $invite\nHost connected. Guest audio will be routed into YouTube Live when streaming."
+                            val guestPage = "https://pubggold970-cyber.github.io/punjab-bgmi-champions/guest-commentary.html"
+                            guestCommentaryPanel.text = "INVITE CODE: $invite\nGuest page: $guestPage\nRoom valid for up to 4 hours. Guest token lasts 4 hours."
+                            val shareText = "Join Punjab BGMI Champions Guest Commentary.\nOpen: $guestPage\nEnter invite code: $invite\nKeep this page open while commenting."
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "PBO Guest Commentary Invite")
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                            }
+                            startActivity(Intent.createChooser(shareIntent, "Share Guest Commentary invite"))
                         } catch (error: Exception) {
                             guestCommentaryEventsJob?.cancel()
                             guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
