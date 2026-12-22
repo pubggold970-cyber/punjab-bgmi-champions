@@ -72,7 +72,9 @@ class LiveOverlayService : Service() {
 
     private fun render() {
         val host = root ?: return
-        val prefs = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
+        val mainPrefs = getSharedPreferences("pbcc_scores", MODE_PRIVATE)
+        val practiceMode = mainPrefs.getBoolean("active_data_mode_practice", false)
+        val prefs = if (practiceMode) getSharedPreferences("pbcc_practice_scores", MODE_PRIVATE) else mainPrefs
         val count = prefs.getInt("active_team_count", 0).coerceIn(0, 16)
         val currentMatch = prefs.getInt("current_match", 1).coerceAtLeast(1)
         val eliminated = prefs.getString("elimination_order_$currentMatch", "")
@@ -140,7 +142,7 @@ class LiveOverlayService : Service() {
         } else {
             // Before the final four, keep the compact points leaderboard.
             val right = panel(0xE6071740.toInt())
-            right.addView(label("MAIN LEADERBOARD", 13f, Color.WHITE, true).apply {
+            right.addView(label(if (practiceMode) "PRACTICE LEADERBOARD" else "MAIN LEADERBOARD", 13f, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER
             })
             val columns = LinearLayout(this).apply {
