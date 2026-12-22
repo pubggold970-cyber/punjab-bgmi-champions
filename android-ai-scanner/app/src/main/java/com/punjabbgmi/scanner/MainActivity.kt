@@ -35,6 +35,7 @@ import io.livekit.android.room.Room
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.track.RemoteAudioTrack
+import io.livekit.android.room.track.RemoteVideoTrack
 import livekit.org.webrtc.AudioTrackSink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -502,6 +503,15 @@ class MainActivity : Activity() {
                         room.events.collect { event ->
                             when (event) {
                                 is RoomEvent.TrackSubscribed -> {
+                                    val remoteVideo = event.track as? RemoteVideoTrack
+                                    if (remoteVideo != null) {
+                                        try {
+                                            PboGuestVideoOverlay.attach(this@MainActivity, room, remoteVideo)
+                                            guestCommentaryPanel.post { guestCommentaryPanel.text = "Guest video connected. INVITE CODE: $invite" }
+                                        } catch (error: Exception) {
+                                            guestCommentaryPanel.post { guestCommentaryPanel.text = "Guest video received, but overlay could not start: ${error.message ?: "overlay error"}" }
+                                        }
+                                    }
                                     val remoteAudio = event.track as? RemoteAudioTrack
                                     if (remoteAudio != null) {
                                         val sink = object : AudioTrackSink {
@@ -517,6 +527,8 @@ class MainActivity : Activity() {
                                     }
                                 }
                                 is RoomEvent.TrackUnsubscribed -> {
+                                    val remoteVideo = event.track as? RemoteVideoTrack
+                                    if (remoteVideo != null) PboGuestVideoOverlay.detach(this@MainActivity, remoteVideo)
                                     val remoteAudio = event.track as? RemoteAudioTrack
                                     if (remoteAudio != null) {
                                         val key = remoteAudio.sid ?: event.participant.identity?.value ?: remoteAudio.hashCode().toString()
@@ -526,6 +538,7 @@ class MainActivity : Activity() {
                                 is RoomEvent.Disconnected -> {
                                     guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
                                     guestAudioSinks.clear()
+                                    PboGuestVideoOverlay.detach(this@MainActivity)
                                 }
                                 else -> Unit
                             }
@@ -540,6 +553,7 @@ class MainActivity : Activity() {
                             guestCommentaryEventsJob?.cancel()
                             guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
                             guestAudioSinks.clear()
+                            PboGuestVideoOverlay.detach(this@MainActivity)
                             guestCommentaryPanel.text = "Invite created, but host connection failed: ${error.message ?: "connection error"}. Do not share this code yet."
                             try { room.disconnect() } catch (_: Exception) {}
                         }
