@@ -519,7 +519,7 @@ class MainActivity : Activity() {
                                 is RoomEvent.TrackUnsubscribed -> {
                                     val remoteAudio = event.track as? RemoteAudioTrack
                                     if (remoteAudio != null) {
-                                        val key = remoteAudio.sid ?: event.participant.identity.value
+                                        val key = remoteAudio.sid ?: event.participant.identity?.value ?: remoteAudio.hashCode().toString()
                                         guestAudioSinks.remove(key)?.let { (track, sink) -> track.removeSink(sink) }
                                     }
                                 }
