@@ -58,6 +58,9 @@ video{width:100%;aspect-ratio:16/9;object-fit:cover;background:#02070c;border-ra
      await room.connect(data.server_url,data.token);
      await room.localParticipant.setMicrophoneEnabled(true);
      await room.localParticipant.setCameraEnabled(true);
+     micOn = true; camOn = true;
+     $("micBtn").textContent = "MIC ON";
+     $("camBtn").textContent = "CAMERA ON";
      const videoPub = [...room.localParticipant.videoTrackPublications.values()].find(p => p.track);
      if (videoPub?.track) videoPub.track.attach($("preview"));
      $("join").style.display="none"; $("live").style.display="block";
