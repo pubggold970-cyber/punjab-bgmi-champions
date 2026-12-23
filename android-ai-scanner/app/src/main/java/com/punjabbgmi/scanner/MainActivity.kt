@@ -690,7 +690,7 @@ class MainActivity : Activity() {
                                     if (remoteVideo != null) PboGuestVideoOverlay.detach(this@MainActivity, remoteVideo)
                                     val remoteAudio = event.track as? RemoteAudioTrack
                                     if (remoteAudio != null) {
-                                        val key = remoteAudio.sid ?: event.participant.identity?.value ?: remoteAudio.hashCode().toString()
+                                        val key = remoteAudio.sid ?: remoteAudio.hashCode().toString()
                                         guestAudioSinks.remove(key)?.let { (track, sink) -> track.removeSink(sink) }
                                     }
                                 }
