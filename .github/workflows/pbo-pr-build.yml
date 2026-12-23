@@ -7,6 +7,8 @@ on:
       - 'supabase/functions/pbo-guest-token/**'
       - 'guest-commentary.html'
       - '.github/workflows/pbo-pr-build.yml'
+      - '.github/workflows/android-scanner.yml'
+      - '.github/workflows/pbo-release-candidate.yml'
   workflow_dispatch:
 
 permissions:
