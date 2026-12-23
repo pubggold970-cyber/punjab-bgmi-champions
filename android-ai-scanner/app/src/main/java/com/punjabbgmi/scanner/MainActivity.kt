@@ -200,7 +200,7 @@ class MainActivity : Activity() {
             text = "GUEST COMMENTARY · MANAGE GUESTS"
             setOnClickListener { showGuestCommentaryControls() }
         }
-        val endGuestCommentary = Button(this).apply {
+        val endGuestCommentaryButton = Button(this).apply {
             text = "END GUEST COMMENTARY"
             setOnClickListener { endGuestCommentary() }
         }
@@ -344,7 +344,7 @@ class MainActivity : Activity() {
         layout.addView(label("GUEST COMMENTARY", 14f, 0xFFF3C45B.toInt()))
         layout.addView(createGuestInvite)
         layout.addView(guestControls)
-        layout.addView(endGuestCommentary)
+        layout.addView(endGuestCommentaryButton)
         layout.addView(guestCommentaryPanel)
         layout.addView(openBgmi)
         layout.addView(label("LATEST SCREEN TEXT · ON-DEVICE OCR", 14f, 0xFFF3C45B.toInt()))
