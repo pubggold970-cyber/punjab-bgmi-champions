@@ -895,30 +895,69 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Update life status only from explicit OCR text tied to a registered player.
+     * Kill totals are deliberately not changed here: life status and scoring are separate.
+     *
+     * BGMI may show a Recall notification without the player's name. In that case OCR
+     * cannot safely identify which roster member returned, so keep the previous status
+     * rather than guessing. A player-specific "recalled/revived" text line is required.
+     */
     private fun processAutomaticPlayerStatuses(text: String) {
         if (activeTeamCount == 0) return
         val lines = text.split("|", "\\n").map { it.trim() }.filter { it.isNotBlank() }
-        val editor = scorePreferences.edit()
-        var changed = false
+        val roster = mutableListOf<RegisteredPlayer>()
         for (team in 0 until activeTeamCount) {
             for (slot in 0 until playerCounts[team]) {
                 val index = team * 4 + slot
                 val name = playerNames[index].trim()
-                if (name.length < 3) continue
-                val matching = lines.filter { it.contains(name, ignoreCase = true) }
-                if (matching.isEmpty()) continue
-                val context = matching.joinToString(" ").lowercase()
-                val next = when {
-                    Regex("\\b(eliminated|finished|dead)\\b").containsMatchIn(context) -> "dead"
-                    Regex("\\b(knocked|knock|downed)\\b").containsMatchIn(context) -> "knocked"
-                    Regex("\\b(revived|resurrected)\\b").containsMatchIn(context) -> "alive"
-                    else -> continue
+                val normalizedName = normalizePlayerName(name)
+                if (normalizedName.length >= 3) {
+                    roster.add(RegisteredPlayer(ensurePlayerId(index), name, normalizedName, team, index))
                 }
-                val previous = scorePreferences.getString("player_status_$index", "alive")
-                if (previous != next) { editor.putString("player_status_$index", next); changed = true }
             }
         }
-        if (changed) editor.apply()
+        if (roster.isEmpty()) return
+
+        val editor = scorePreferences.edit()
+        var changed = false
+        for (line in lines) {
+            val normalizedLine = normalizePlayerName(line)
+            val matches = roster.mapNotNull { player ->
+                val pattern = Regex("(?<![\\\\p{L}\\\\p{N}])" + Regex.escape(player.normalizedName) + "(?![\\\\p{L}\\\\p{N}])")
+                val found = pattern.find(normalizedLine)
+                if (found != null) Triple(found.range.first, player, found.range.last) else null
+            }.distinctBy { it.second.id }.sortedBy { it.first }
+
+            if (matches.isEmpty()) continue
+            val nextStatus = when {
+                Regex("\\b(revived|resurrected|recalled)\\b").containsMatchIn(line.lowercase()) -> "alive"
+                Regex("\\b(knocked|knock|downed)\\b").containsMatchIn(line.lowercase()) -> "knocked"
+                Regex("\\b(eliminated|finished|dead|spectating)\\b").containsMatchIn(line.lowercase()) -> "dead"
+                else -> null
+            } ?: continue
+
+            // A revive message must identify exactly one player. For a death/knock
+            // kill-feed row with two names, the last registered name is the victim.
+            val target = when {
+                nextStatus == "alive" && matches.size == 1 -> matches.single().second
+                nextStatus == "alive" -> null
+                else -> matches.last().second
+            } ?: continue
+
+            val idKey = "player_status_${target.id}"
+            val legacyKey = "player_status_${target.index}"
+            val previous = scorePreferences.getString(idKey,
+                scorePreferences.getString(legacyKey, "alive"))
+            if (previous != nextStatus) {
+                editor.putString(idKey, nextStatus)
+                    .putString(legacyKey, nextStatus)
+                changed = true
+            }
+        }
+        if (changed) {
+            editor.putLong("player_status_last_ocr_at", System.currentTimeMillis()).apply()
+        }
     }
     private fun processAutomaticKillFeed(text: String) {
         processAutomaticPlayerStatuses(text)
