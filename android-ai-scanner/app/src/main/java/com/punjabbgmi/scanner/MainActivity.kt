@@ -41,6 +41,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
@@ -199,6 +200,10 @@ class MainActivity : Activity() {
             text = "GUEST COMMENTARY · MANAGE GUESTS"
             setOnClickListener { showGuestCommentaryControls() }
         }
+        val endGuestCommentary = Button(this).apply {
+            text = "END GUEST COMMENTARY"
+            setOnClickListener { endGuestCommentary() }
+        }
         val openBgmi = Button(this).apply {
             text = "OPEN BGMI + SHOW TEAM LEADERBOARD"
             setOnClickListener { launchBgmiFromApp() }
@@ -339,6 +344,7 @@ class MainActivity : Activity() {
         layout.addView(label("GUEST COMMENTARY", 14f, 0xFFF3C45B.toInt()))
         layout.addView(createGuestInvite)
         layout.addView(guestControls)
+        layout.addView(endGuestCommentary)
         layout.addView(guestCommentaryPanel)
         layout.addView(openBgmi)
         layout.addView(label("LATEST SCREEN TEXT · ON-DEVICE OCR", 14f, 0xFFF3C45B.toInt()))
@@ -571,6 +577,39 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun endGuestCommentary() {
+        val room = guestCommentaryRoom
+        if (room == null) {
+            guestCommentaryPanel.text = "No active Guest Commentary room."
+            return
+        }
+        guestCommentaryPanel.text = "Closing Guest Commentary room…"
+        CoroutineScope(Dispatchers.Main).launch {
+            var closeError: String? = null
+            try {
+                withContext(Dispatchers.IO) { requestGuestHostAction("close") }
+            } catch (error: Exception) {
+                closeError = error.message ?: "network error"
+            }
+            guestCommentaryEventsJob?.cancel()
+            guestCommentaryEventsJob = null
+            guestCommentaryJob?.cancel()
+            guestCommentaryJob = null
+            guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
+            guestAudioSinks.clear()
+            PboGuestVideoOverlay.detach(this@MainActivity)
+            guestCommentaryRoom = null
+            guestHostAuthorizationKey = ""
+            guestCommentaryRoomName = ""
+            try { room.disconnect() } catch (_: Exception) {}
+            guestCommentaryPanel.text = if (closeError == null) {
+                "Guest Commentary ended. You can create a new invite."
+            } else {
+                "Disconnected on this phone, but the room could not be closed: $closeError. The invite will expire automatically."
+            }
+        }
+    }
+
     private fun createGuestCommentaryInvite() {
         val hostKey = mainScorePreferences.getString("cloud_sync_key", "").orEmpty().trim()
         if (hostKey.isBlank()) {
@@ -659,6 +698,15 @@ class MainActivity : Activity() {
                                     guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
                                     guestAudioSinks.clear()
                                     PboGuestVideoOverlay.detach(this@MainActivity)
+                                    if (guestCommentaryRoom === room) {
+                                        guestCommentaryRoom = null
+                                        guestCommentaryJob = null
+                                        guestHostAuthorizationKey = ""
+                                        guestCommentaryRoomName = ""
+                                        guestCommentaryPanel.post {
+                                            guestCommentaryPanel.text = "Guest Commentary disconnected. Create a new invite to reconnect."
+                                        }
+                                    }
                                 }
                                 else -> Unit
                             }
