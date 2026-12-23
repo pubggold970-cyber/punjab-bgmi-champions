@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -13,49 +15,54 @@ import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.RemoteVideoTrack
 import livekit.org.webrtc.RendererCommon
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.PI
 
 /**
- * Renders the subscribed guest camera in a non-touchable Android overlay.
- *
- * YouTubeLiveService captures the default display with MediaProjection/ScreenSource,
- * so this view is included in the same broadcast without replacing the existing
- * BGMI screen source or changing the separate face-camera overlay.
+ * Renders the subscribed guest camera as a touch-controlled overlay.
+ * The guest window supports the same drag, two-finger resize and rotate
+ * gestures as the local PBO face-camera window.
  */
 internal object PboGuestVideoOverlay {
     private var activeTrack: RemoteVideoTrack? = null
     private var renderer: TextureViewRenderer? = null
     private var container: FrameLayout? = null
     private var windowManager: WindowManager? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
+    private var appContext: Context? = null
 
     @Synchronized
     fun attach(context: Context, room: Room, track: RemoteVideoTrack) {
         if (activeTrack === track && renderer != null) return
         detachInternal()
 
-        val appContext = context.applicationContext
-        if (!Settings.canDrawOverlays(appContext)) {
+        val app = context.applicationContext
+        if (!Settings.canDrawOverlays(app)) {
             throw IllegalStateException("Allow PBO display-over-other-apps permission to show guest video")
         }
 
-        val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val videoRenderer = TextureViewRenderer(appContext)
+        val wm = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val prefs = app.getSharedPreferences("pbo_guest_camera", Context.MODE_PRIVATE)
+        val videoRenderer = TextureViewRenderer(app)
         try {
             room.initVideoRenderer(videoRenderer)
             videoRenderer.setMirror(false)
             videoRenderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+            videoRenderer.isClickable = false
 
-            val frame = FrameLayout(appContext).apply {
+            val frame = FrameLayout(app).apply {
                 setBackgroundColor(Color.BLACK)
                 addView(videoRenderer, FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 ))
-                addView(TextView(appContext).apply {
-                    text = "PBO · GUEST"
+                addView(TextView(app).apply {
+                    text = "☰  PBO · GUEST CAM"
                     textSize = 10f
                     setTextColor(Color.WHITE)
                     setBackgroundColor(0x99000000.toInt())
-                    setPadding(dp(appContext, 7), dp(appContext, 3), dp(appContext, 7), dp(appContext, 3))
+                    setPadding(dp(app, 7), dp(app, 3), dp(app, 7), dp(app, 3))
                 }, FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -63,30 +70,132 @@ internal object PboGuestVideoOverlay {
                 ))
             }
 
+            val defaultWidth = dp(app, 220)
+            val defaultHeight = dp(app, 150)
             val params = WindowManager.LayoutParams(
-                dp(appContext, 220),
-                dp(appContext, 150),
+                prefs.getInt("width", defaultWidth).coerceAtLeast(dp(app, 140)),
+                prefs.getInt("height", defaultHeight).coerceAtLeast(dp(app, 100)),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
-                gravity = Gravity.BOTTOM or Gravity.END
-                x = dp(appContext, 16)
-                y = dp(appContext, 110)
+                gravity = Gravity.TOP or Gravity.START
+                x = prefs.getInt("x", dp(app, 18)).coerceAtLeast(0)
+                y = prefs.getInt("y", dp(app, 110)).coerceAtLeast(0)
             }
-
+            frame.rotation = prefs.getFloat("rotation", 0f)
+            attachMovePinchRotate(frame, params, wm, app, prefs)
             wm.addView(frame, params)
             track.addRenderer(videoRenderer)
+
             activeTrack = track
             renderer = videoRenderer
             container = frame
             windowManager = wm
+            layoutParams = params
+            appContext = app
         } catch (error: Exception) {
             try { videoRenderer.release() } catch (_: Exception) {}
             throw error
         }
+    }
+
+    private fun attachMovePinchRotate(
+        view: View,
+        params: WindowManager.LayoutParams,
+        wm: WindowManager,
+        context: Context,
+        prefs: android.content.SharedPreferences
+    ) {
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var startWidth = params.width
+        var startHeight = params.height
+        var startDistance = 0f
+        var startAngle = 0f
+        var startRotation = view.rotation
+
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    true
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (event.pointerCount >= 2) {
+                        startDistance = pointerDistance(event)
+                        startAngle = pointerAngle(event)
+                        startRotation = view.rotation
+                        startWidth = params.width
+                        startHeight = params.height
+                    }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.pointerCount >= 2 && startDistance > 0f) {
+                        val factor = pointerDistance(event) / startDistance
+                        val maxWidth = (context.resources.displayMetrics.widthPixels * 0.8f).toInt()
+                        val newWidth = (startWidth * factor).toInt()
+                            .coerceIn(dp(context, 140), maxWidth.coerceAtLeast(dp(context, 140)))
+                        val newHeight = (startHeight.toFloat() * newWidth / startWidth).toInt()
+                        params.width = newWidth
+                        params.height = newHeight.coerceIn(
+                            dp(context, 100),
+                            (context.resources.displayMetrics.heightPixels * 0.8f).toInt()
+                        )
+                        var angleDelta = pointerAngle(event) - startAngle
+                        while (angleDelta > 180f) angleDelta -= 360f
+                        while (angleDelta < -180f) angleDelta += 360f
+                        view.rotation = startRotation + angleDelta
+                    } else if (event.pointerCount == 1) {
+                        params.x = (startX + event.rawX - downX).toInt().coerceAtLeast(0)
+                        params.y = (startY + event.rawY - downY).toInt().coerceAtLeast(0)
+                    }
+                    try { wm.updateViewLayout(view, params) } catch (_: Exception) {}
+                    true
+                }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    startDistance = 0f
+                    val remaining = if (event.actionIndex == 0) 1 else 0
+                    downX = event.getRawX(remaining)
+                    downY = event.getRawY(remaining)
+                    startX = params.x
+                    startY = params.y
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    prefs.edit()
+                        .putInt("width", params.width)
+                        .putInt("height", params.height)
+                        .putInt("x", params.x)
+                        .putInt("y", params.y)
+                        .putFloat("rotation", view.rotation)
+                        .apply()
+                    startDistance = 0f
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    private fun pointerDistance(event: MotionEvent): Float {
+        if (event.pointerCount < 2) return 0f
+        return hypot(event.getX(1) - event.getX(0), event.getY(1) - event.getY(0))
+    }
+
+    private fun pointerAngle(event: MotionEvent): Float {
+        if (event.pointerCount < 2) return 0f
+        return (atan2(
+            (event.getY(1) - event.getY(0)).toDouble(),
+            (event.getX(1) - event.getX(0)).toDouble()
+        ) * 180.0 / PI).toFloat()
     }
 
     @Synchronized
@@ -109,6 +218,8 @@ internal object PboGuestVideoOverlay {
         renderer = null
         container = null
         windowManager = null
+        layoutParams = null
+        appContext = null
     }
 
     private fun dp(context: Context, value: Int): Int =
