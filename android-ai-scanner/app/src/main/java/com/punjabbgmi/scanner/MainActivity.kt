@@ -495,6 +495,62 @@ class MainActivity : Activity() {
         return json
     }
 
+    private fun setGuestMutedFromWindow(muted: Boolean) {
+        PboGuestAudioBridge.setMuted(muted)
+        thread(name = "pbo-guest-window-mute") {
+            try {
+                val result = requestGuestHostAction("list")
+                val guests = result.optJSONArray("participants") ?: JSONArray()
+                val guest = if (guests.length() > 0) guests.getJSONObject(0) else null
+                if (guest == null) throw IllegalStateException("No guest is connected.")
+                val identity = guest.optString("identity")
+                val tracks = guest.optJSONArray("tracks") ?: JSONArray()
+                var audioSid = ""
+                for (index in 0 until tracks.length()) {
+                    val track = tracks.optJSONObject(index) ?: continue
+                    if (track.optString("source").uppercase().contains("MICROPHONE") ||
+                        track.optString("type").uppercase().contains("AUDIO")) {
+                        audioSid = track.optString("sid")
+                        break
+                    }
+                }
+                if (audioSid.isNotBlank()) requestGuestHostAction("mute", identity, audioSid, muted)
+                runOnUiThread {
+                    guestCommentaryPanel.text = if (muted) "Guest microphone muted." else "Guest microphone unmuted."
+                }
+            } catch (error: Exception) {
+                PboGuestAudioBridge.setMuted(false)
+                runOnUiThread {
+                    guestCommentaryPanel.text = "Guest mute control failed: " + (error.message ?: "network error")
+                }
+            }
+        }
+    }
+
+    private fun disconnectGuestFromWindow() {
+        AlertDialog.Builder(this)
+            .setTitle("Disconnect guest?")
+            .setMessage("The guest will be removed. Your PBO Live Studio stream will continue.")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("DISCONNECT") { _, _ ->
+                thread(name = "pbo-guest-window-disconnect") {
+                    try {
+                        val result = requestGuestHostAction("list")
+                        val guests = result.optJSONArray("participants") ?: JSONArray()
+                        if (guests.length() > 0) {
+                            requestGuestHostAction("remove", guests.getJSONObject(0).optString("identity"))
+                        }
+                        PboGuestVideoOverlay.detach(this)
+                        PboGuestAudioBridge.setMuted(false)
+                        runOnUiThread { guestCommentaryPanel.text = "Guest disconnected. Your live stream continues." }
+                    } catch (error: Exception) {
+                        runOnUiThread { guestCommentaryPanel.text = "Disconnect failed: " + (error.message ?: "network error") }
+                    }
+                }
+            }
+            .show()
+    }
+
     private fun showGuestCommentaryControls() {
         if (guestCommentaryRoom == null || guestHostAuthorizationKey.isBlank() || guestCommentaryRoomName.isBlank()) {
             guestCommentaryPanel.text = "Create and connect a Guest Commentary invite first."
@@ -601,6 +657,7 @@ class MainActivity : Activity() {
             guestCommentaryJob = null
             guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
             guestAudioSinks.clear()
+            PboGuestAudioBridge.setMuted(false)
             PboGuestVideoOverlay.detach(this@MainActivity)
             guestCommentaryRoom = null
             guestHostAuthorizationKey = ""
@@ -669,7 +726,7 @@ class MainActivity : Activity() {
                                     val remoteVideo = event.track as? RemoteVideoTrack
                                     if (remoteVideo != null) {
                                         try {
-                                            PboGuestVideoOverlay.attach(this@MainActivity, room, remoteVideo)
+                                            PboGuestVideoOverlay.attach(this@MainActivity, room, remoteVideo, ::setGuestMutedFromWindow, ::disconnectGuestFromWindow)
                                             guestCommentaryPanel.post { guestCommentaryPanel.text = "Guest video connected. INVITE CODE: $invite" }
                                         } catch (error: Exception) {
                                             guestCommentaryPanel.post { guestCommentaryPanel.text = "Guest video received, but overlay could not start: ${error.message ?: "overlay error"}" }
