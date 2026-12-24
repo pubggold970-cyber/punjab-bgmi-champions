@@ -129,6 +129,9 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                 }
             }
             addControl("SAVE") { saveCameraLayout() }
+            addControl("INVITE") {
+                sendBroadcast(Intent(ACTION_CREATE_GUEST_INVITE).setPackage(packageName))
+            }
             addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         }
         window = frame
@@ -331,5 +334,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
 
     companion object {
         const val ACTION_STOP = "com.punjabbgmi.scanner.action.STOP_FACE_CAMERA"
+        const val ACTION_CREATE_GUEST_INVITE = "com.punjabbgmi.scanner.action.CREATE_GUEST_INVITE"
     }
 }
