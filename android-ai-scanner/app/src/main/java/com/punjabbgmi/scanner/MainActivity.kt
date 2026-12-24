@@ -497,7 +497,15 @@ class MainActivity : Activity() {
 
     private fun setGuestMutedFromWindow(muted: Boolean) {
         PboGuestAudioBridge.setMuted(muted)
-        thread(name = "pbo-guest-window-mute") {
+        setGuestPublishedTrackMutedFromWindow("MICROPHONE", muted, "Guest microphone")
+    }
+
+    private fun setGuestCameraMutedFromWindow(cameraOff: Boolean) {
+        setGuestPublishedTrackMutedFromWindow("CAMERA", cameraOff, "Guest camera")
+    }
+
+    private fun setGuestPublishedTrackMutedFromWindow(source: String, muted: Boolean, label: String) {
+        thread(name = "pbo-guest-window-track-control") {
             try {
                 val result = requestGuestHostAction("list")
                 val guests = result.optJSONArray("participants") ?: JSONArray()
@@ -505,23 +513,35 @@ class MainActivity : Activity() {
                 if (guest == null) throw IllegalStateException("No guest is connected.")
                 val identity = guest.optString("identity")
                 val tracks = guest.optJSONArray("tracks") ?: JSONArray()
-                var audioSid = ""
+                var trackSid = ""
                 for (index in 0 until tracks.length()) {
                     val track = tracks.optJSONObject(index) ?: continue
-                    if (track.optString("source").uppercase().contains("MICROPHONE") ||
-                        track.optString("type").uppercase().contains("AUDIO")) {
-                        audioSid = track.optString("sid")
+                    val trackSource = track.optString("source").uppercase()
+                    val trackType = track.optString("type").uppercase()
+                    val matches = if (source == "CAMERA") {
+                        trackSource.contains("CAMERA") || trackType.contains("VIDEO")
+                    } else {
+                        trackSource.contains("MICROPHONE") || trackType.contains("AUDIO")
+                    }
+                    if (matches) {
+                        trackSid = track.optString("sid")
                         break
                     }
                 }
-                if (audioSid.isNotBlank()) requestGuestHostAction("mute", identity, audioSid, muted)
+                if (trackSid.isBlank()) throw IllegalStateException("Guest $label track was not found.")
+                requestGuestHostAction("mute", identity, trackSid, muted)
                 runOnUiThread {
-                    guestCommentaryPanel.text = if (muted) "Guest microphone muted." else "Guest microphone unmuted."
+                    guestCommentaryPanel.text = when {
+                        source == "CAMERA" && muted -> "$label turned off."
+                        source == "CAMERA" -> "$label turned on."
+                        muted -> "$label muted."
+                        else -> "$label unmuted."
+                    }
                 }
             } catch (error: Exception) {
-                PboGuestAudioBridge.setMuted(false)
+                if (source == "MICROPHONE") PboGuestAudioBridge.setMuted(false)
                 runOnUiThread {
-                    guestCommentaryPanel.text = "Guest mute control failed: " + (error.message ?: "network error")
+                    guestCommentaryPanel.text = "$label control failed: " + (error.message ?: "network error")
                 }
             }
         }
@@ -726,7 +746,7 @@ class MainActivity : Activity() {
                                     val remoteVideo = event.track as? RemoteVideoTrack
                                     if (remoteVideo != null) {
                                         try {
-                                            PboGuestVideoOverlay.attach(this@MainActivity, room, remoteVideo, ::setGuestMutedFromWindow, ::disconnectGuestFromWindow)
+                                            PboGuestVideoOverlay.attach(this@MainActivity, room, remoteVideo, ::setGuestMutedFromWindow, ::setGuestCameraMutedFromWindow, ::disconnectGuestFromWindow)
                                             guestCommentaryPanel.post { guestCommentaryPanel.text = "Guest video connected. INVITE CODE: $invite" }
                                         } catch (error: Exception) {
                                             guestCommentaryPanel.post { guestCommentaryPanel.text = "Guest video received, but overlay could not start: ${error.message ?: "overlay error"}" }
