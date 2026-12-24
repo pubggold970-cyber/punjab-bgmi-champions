@@ -107,6 +107,10 @@ class MainActivity : Activity() {
 
     private val ocrReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == FaceCameraOverlayService.ACTION_CREATE_GUEST_INVITE) {
+                createGuestCommentaryInvite()
+                return
+            }
             val text = intent?.getStringExtra(CaptureService.EXTRA_OCR_TEXT).orEmpty()
             if (text.isBlank()) return
             recognized.text = text
@@ -1949,7 +1953,9 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        val filter = IntentFilter(CaptureService.ACTION_OCR_TEXT)
+        val filter = IntentFilter(CaptureService.ACTION_OCR_TEXT).apply {
+            addAction(FaceCameraOverlayService.ACTION_CREATE_GUEST_INVITE)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(ocrReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
