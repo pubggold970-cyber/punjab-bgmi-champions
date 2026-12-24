@@ -35,7 +35,7 @@ internal object PboGuestVideoOverlay {
     private var appContext: Context? = null
 
     @Synchronized
-    fun attach(context: Context, room: Room, track: RemoteVideoTrack, onMuteToggle: (Boolean) -> Unit, onDisconnect: () -> Unit) {
+    fun attach(context: Context, room: Room, track: RemoteVideoTrack, onMuteToggle: (Boolean) -> Unit, onCameraToggle: (Boolean) -> Unit, onDisconnect: () -> Unit) {
         if (activeTrack === track && renderer != null) return
         detachInternal()
 
@@ -54,6 +54,7 @@ internal object PboGuestVideoOverlay {
             videoRenderer.isClickable = false
 
             var guestMuted = false
+            var guestCameraOff = false
             val frame = FrameLayout(app).apply {
                 setBackgroundColor(Color.BLACK)
                 addView(videoRenderer, FrameLayout.LayoutParams(
@@ -86,6 +87,17 @@ internal object PboGuestVideoOverlay {
                             onMuteToggle(guestMuted)
                         }
                     }
+                    val cameraButton = Button(app).apply {
+                        text = "CAM OFF"
+                        textSize = 10f
+                        isAllCaps = false
+                        setPadding(dp(app, 5), 0, dp(app, 5), 0)
+                        setOnClickListener {
+                            guestCameraOff = !guestCameraOff
+                            text = if (guestCameraOff) "CAM ON" else "CAM OFF"
+                            onCameraToggle(guestCameraOff)
+                        }
+                    }
                     val disconnectButton = Button(app).apply {
                         text = "DISCONNECT"
                         textSize = 10f
@@ -94,8 +106,11 @@ internal object PboGuestVideoOverlay {
                         setOnClickListener { onDisconnect() }
                     }
                     addView(muteButton, LinearLayout.LayoutParams(0, dp(app, 38), 1f))
+                    addView(cameraButton, LinearLayout.LayoutParams(0, dp(app, 38), 1f).apply {
+                        marginStart = dp(app, 4)
+                    })
                     addView(disconnectButton, LinearLayout.LayoutParams(0, dp(app, 38), 1f).apply {
-                        marginStart = dp(app, 5)
+                        marginStart = dp(app, 4)
                     })
                 }
                 addView(controls, FrameLayout.LayoutParams(
