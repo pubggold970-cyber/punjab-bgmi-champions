@@ -10,6 +10,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.Button
 import android.widget.TextView
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
@@ -33,7 +35,7 @@ internal object PboGuestVideoOverlay {
     private var appContext: Context? = null
 
     @Synchronized
-    fun attach(context: Context, room: Room, track: RemoteVideoTrack) {
+    fun attach(context: Context, room: Room, track: RemoteVideoTrack, onMuteToggle: (Boolean) -> Unit, onDisconnect: () -> Unit) {
         if (activeTrack === track && renderer != null) return
         detachInternal()
 
@@ -51,6 +53,7 @@ internal object PboGuestVideoOverlay {
             videoRenderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
             videoRenderer.isClickable = false
 
+            var guestMuted = false
             val frame = FrameLayout(app).apply {
                 setBackgroundColor(Color.BLACK)
                 addView(videoRenderer, FrameLayout.LayoutParams(
@@ -67,6 +70,38 @@ internal object PboGuestVideoOverlay {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.TOP or Gravity.START
+                ))
+                val controls = LinearLayout(app).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(dp(app, 5), dp(app, 4), dp(app, 5), dp(app, 4))
+                    setBackgroundColor(0xCC071321.toInt())
+                    val muteButton = Button(app).apply {
+                        text = "MUTE 🔇"
+                        textSize = 10f
+                        isAllCaps = false
+                        setPadding(dp(app, 8), 0, dp(app, 8), 0)
+                        setOnClickListener {
+                            guestMuted = !guestMuted
+                            text = if (guestMuted) "UNMUTE 🔊" else "MUTE 🔇"
+                            onMuteToggle(guestMuted)
+                        }
+                    }
+                    val disconnectButton = Button(app).apply {
+                        text = "DISCONNECT"
+                        textSize = 10f
+                        isAllCaps = false
+                        setPadding(dp(app, 8), 0, dp(app, 8), 0)
+                        setOnClickListener { onDisconnect() }
+                    }
+                    addView(muteButton, LinearLayout.LayoutParams(0, dp(app, 38), 1f))
+                    addView(disconnectButton, LinearLayout.LayoutParams(0, dp(app, 38), 1f).apply {
+                        marginStart = dp(app, 5)
+                    })
+                }
+                addView(controls, FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM
                 ))
             }
 
