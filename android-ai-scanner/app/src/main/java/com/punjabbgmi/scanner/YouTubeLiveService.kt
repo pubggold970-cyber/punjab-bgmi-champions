@@ -92,6 +92,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
             val audioReady = encoder.prepareAudio(32000, true, 64000, echoCanceler = true, noiseSuppressor = true)
             if (!videoReady || !audioReady) throw IllegalStateException("This phone could not prepare video/audio encoding")
             encoder.changeVideoSource(ScreenSource(applicationContext, projection!!))
+            PboGuestVideoEncoderLayer.setStream(encoder)
             guestMixSource = mixer
             PboGuestAudioBridge.attach(mixer)
             stream = encoder
@@ -135,6 +136,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
         stopped = true
         guestMixSource?.let { PboGuestAudioBridge.detach(it) }
         guestMixSource = null
+        PboGuestVideoEncoderLayer.setStream(null)
         try { stream?.stopStream() } catch (_: Exception) {}
         try { stream?.release() } catch (_: Exception) {}
         stream = null
