@@ -10,6 +10,9 @@ import kotlin.math.floor
  */
 object PboGuestAudioBridge {
     @Volatile private var activeMixer: PboGuestMixAudioSource? = null
+    @Volatile private var guestMuted: Boolean = false
+
+    fun setMuted(muted: Boolean) { guestMuted = muted }
 
     fun attach(mixer: PboGuestMixAudioSource) { activeMixer = mixer }
 
@@ -24,6 +27,7 @@ object PboGuestAudioBridge {
         channels: Int,
         frames: Int
     ) {
+        if (guestMuted) return
         if (bitsPerSample != 16 || sampleRate <= 0 || channels <= 0 || frames <= 0) return
         val input = audioData.duplicate()
         val availableFrames = minOf(frames, input.remaining() / (2 * channels))
