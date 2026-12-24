@@ -798,8 +798,9 @@ class MainActivity : Activity() {
                             room.connect(serverUrl, token)
                             guestCommentaryRoom = room
                             val guestPage = "https://pubggold970-cyber.github.io/punjab-bgmi-champions/guest-commentary.html"
-                            guestCommentaryPanel.text = "INVITE CODE: $invite\nGuest page: $guestPage\nRoom valid for up to 4 hours. Guest token lasts 4 hours."
-                            val shareText = "Join Punjab BGMI Champions Guest Commentary.\nOpen: $guestPage\nEnter invite code: $invite\nKeep this page open while commenting."
+                            val inviteUrl = Uri.parse(guestPage).buildUpon().appendQueryParameter("code", invite).build().toString()
+                            guestCommentaryPanel.text = "GUEST INVITATION READY\n$inviteUrl\nRoom valid for up to 4 hours."
+                            val shareText = "You are invited to join Punjab BGMI Champions live commentary.\nOpen this link and tap ACCEPT INVITATION: $inviteUrl\nNo app installation is needed."
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_SUBJECT, "PBO Guest Commentary Invite")
