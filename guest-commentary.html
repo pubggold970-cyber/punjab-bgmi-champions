@@ -30,9 +30,7 @@ video{width:100%;aspect-ratio:16/9;object-fit:cover;background:#02070c;border-ra
 </section>
 <section id="live">
 <video id="preview" autoplay playsinline muted></video>
-<div class="actions">
-<button id="micBtn">MIC ON</button><button id="camBtn">CAMERA ON</button><button id="leaveBtn">LEAVE</button>
-</div>
+<p class="small">Host controls your microphone and connection from PBO Live Studio. Keep this page open while connected.</p>
 </section>
 <div id="status" role="status">Waiting for invitation code.</div>
 <div class="small">Use a stable internet connection. Keep this page open while you are speaking.</div>
@@ -41,7 +39,7 @@ video{width:100%;aspect-ratio:16/9;object-fit:cover;background:#02070c;border-ra
 (() => {
  const endpoint = "https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbo-guest-token";
  const $ = (id) => document.getElementById(id);
- let room = null, micOn = true, camOn = true;
+ let room = null;
  const status = (message) => $("status").textContent = message;
  $("joinBtn").addEventListener("click", async () => {
    const code = $("inviteCode").value.trim().toUpperCase();
@@ -58,9 +56,6 @@ video{width:100%;aspect-ratio:16/9;object-fit:cover;background:#02070c;border-ra
      await room.connect(data.server_url,data.token);
      await room.localParticipant.setMicrophoneEnabled(true);
      await room.localParticipant.setCameraEnabled(true);
-     micOn = true; camOn = true;
-     $("micBtn").textContent = "MIC ON";
-     $("camBtn").textContent = "CAMERA ON";
      const videoPub = [...room.localParticipant.videoTrackPublications.values()].find(p => p.track);
      if (videoPub?.track) videoPub.track.attach($("preview"));
      $("join").style.display="none"; $("live").style.display="block";
@@ -69,18 +64,6 @@ video{width:100%;aspect-ratio:16/9;object-fit:cover;background:#02070c;border-ra
      if (room) { try { await room.disconnect(); } catch (_) {} room=null; }
      status(error.message || "Connection failed."); $("joinBtn").disabled=false;
    }
- });
- $("micBtn").addEventListener("click", async () => {
-   if (!room) return; micOn=!micOn; await room.localParticipant.setMicrophoneEnabled(micOn);
-   $("micBtn").textContent=micOn?"MIC ON":"MIC MUTED";
- });
- $("camBtn").addEventListener("click", async () => {
-   if (!room) return; camOn=!camOn; await room.localParticipant.setCameraEnabled(camOn);
-   $("camBtn").textContent=camOn?"CAMERA ON":"CAMERA OFF";
- });
- $("leaveBtn").addEventListener("click", async () => {
-   if (room) await room.disconnect(); room=null; $("live").style.display="none"; $("join").style.display="block";
-   $("joinBtn").disabled=false; status("You left the commentary room.");
  });
 })();
 </script>
