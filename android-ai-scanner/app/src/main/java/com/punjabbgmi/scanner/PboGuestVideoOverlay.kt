@@ -138,6 +138,12 @@ internal object PboGuestVideoOverlay {
             attachMovePinchRotate(frame, params, wm, app, prefs)
             wm.addView(frame, params)
             track.addRenderer(videoRenderer)
+            PboGuestVideoEncoderLayer.attach(track, videoRenderer)
+            PboGuestVideoEncoderLayer.updateGeometry(
+                app.resources.displayMetrics.widthPixels,
+                app.resources.displayMetrics.heightPixels,
+                params.x, params.y, params.width, params.height, frame.rotation
+            )
 
             activeTrack = track
             renderer = videoRenderer
@@ -208,6 +214,11 @@ internal object PboGuestVideoOverlay {
                         params.y = (startY + event.rawY - downY).toInt().coerceAtLeast(0)
                     }
                     try { wm.updateViewLayout(view, params) } catch (_: Exception) {}
+                    PboGuestVideoEncoderLayer.updateGeometry(
+                        context.resources.displayMetrics.widthPixels,
+                        context.resources.displayMetrics.heightPixels,
+                        params.x, params.y, params.width, params.height, view.rotation
+                    )
                     true
                 }
                 MotionEvent.ACTION_POINTER_UP -> {
@@ -257,6 +268,7 @@ internal object PboGuestVideoOverlay {
     private fun detachInternal() {
         val oldTrack = activeTrack
         val oldRenderer = renderer
+        if (oldTrack != null) PboGuestVideoEncoderLayer.detach(oldTrack)
         if (oldTrack != null && oldRenderer != null) {
             try { oldTrack.removeRenderer(oldRenderer) } catch (_: Exception) {}
         }
