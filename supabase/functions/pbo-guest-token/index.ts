@@ -162,6 +162,15 @@ Deno.serve(async (req: Request) => {
         return reply({ error: "Invitation is invalid, expired, or closed" }, 403);
       }
 
+      // A valid invite is not enough: only admit the guest while the PBO host
+      // is actually connected to this room. This prevents joining an ended session.
+      const roomService = new RoomServiceClient(livekitUrl, livekitKey, livekitSecret);
+      const activeParticipants = await roomService.listParticipants(room.room_name);
+      const hostIsConnected = activeParticipants.some((participant) => participant.identity.startsWith("host-"));
+      if (!hostIsConnected) {
+        return reply({ error: "The host is not live right now. Ask the host to start a new invitation." }, 410);
+      }
+
       const identity = "guest-" + crypto.randomUUID();
       const guestToken = new AccessToken(livekitKey, livekitSecret, {
         identity,
