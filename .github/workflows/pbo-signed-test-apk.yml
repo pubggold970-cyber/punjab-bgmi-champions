@@ -53,6 +53,25 @@ jobs:
       - name: Verify package and version
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging android-ai-scanner/app/build/outputs/apk/release/app-release.apk | grep -E "package: name='com.punjabbgmi.pbo.stable' versionCode='19' versionName='0.5.8'"
+      - name: Compare installed-release signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          OLD_APK="$RUNNER_TEMP/pbo-v0.5.7.apk"
+          NEW_APK="android-ai-scanner/app/build/outputs/apk/release/app-release.apk"
+          curl -fL --retry 3 -o "$OLD_APK" "https://github.com/pubggold970-cyber/punjab-bgmi-champions/releases/download/pbo-stable-v0.5.7/PBO-Live-Studio-v0.5.7.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$APKSIGNER" verify --print-certs "$OLD_APK" | tee "$RUNNER_TEMP/old-cert.txt"
+          "$APKSIGNER" verify --print-certs "$NEW_APK" | tee "$RUNNER_TEMP/new-cert.txt"
+          OLD_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/old-cert.txt" | head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          NEW_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/new-cert.txt" | head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [ -n "$OLD_CERT" ] && [ "$OLD_CERT" = "$NEW_CERT" ]; then
+            echo "RESULT: UPDATE COMPATIBLE — v0.5.8 uses the same signing certificate as v0.5.7."
+          else
+            echo "RESULT: NOT VERIFIED — DO NOT INSTALL OVER v0.5.7."
+            echo "v0.5.7 certificate: ${OLD_CERT:-NOT FOUND}"
+            echo "v0.5.8 certificate: ${NEW_CERT:-NOT FOUND}"
+          fi
       - name: Upload signed test APK (no public release)
         uses: actions/upload-artifact@v4
         with:
