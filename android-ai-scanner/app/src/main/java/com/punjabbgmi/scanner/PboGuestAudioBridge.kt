@@ -12,12 +12,23 @@ object PboGuestAudioBridge {
     @Volatile private var activeMixer: PboGuestMixAudioSource? = null
     @Volatile private var guestMuted: Boolean = false
 
-    fun setMuted(muted: Boolean) { guestMuted = muted }
+    fun setMuted(muted: Boolean) {
+        guestMuted = muted
+        activeMixer?.setGuestMuted(muted)
+    }
 
-    fun attach(mixer: PboGuestMixAudioSource) { activeMixer = mixer }
+    fun attach(mixer: PboGuestMixAudioSource) {
+        activeMixer = mixer
+        mixer.setGuestMuted(guestMuted)
+    }
 
     fun detach(mixer: PboGuestMixAudioSource) {
-        if (activeMixer === mixer) activeMixer = null
+        if (activeMixer === mixer) {
+            activeMixer = null
+            // Drop queued speech on disconnect so it cannot play after a later reconnect.
+            mixer.setGuestMuted(true)
+            guestMuted = false
+        }
     }
 
     fun submitPcm16(
