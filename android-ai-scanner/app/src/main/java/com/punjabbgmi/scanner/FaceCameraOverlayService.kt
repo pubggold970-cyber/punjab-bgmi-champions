@@ -129,9 +129,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                 }
             }
             addControl("SAVE") { saveCameraLayout() }
-            addControl("INVITE") {
-                sendBroadcast(Intent(ACTION_CREATE_GUEST_INVITE).setPackage(packageName))
-            }
             addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         }
         window = frame
