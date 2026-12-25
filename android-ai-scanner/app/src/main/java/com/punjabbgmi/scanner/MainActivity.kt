@@ -2,6 +2,7 @@ package com.punjabbgmi.scanner
 
 import android.app.Activity
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
@@ -734,7 +735,11 @@ class MainActivity : Activity() {
             return
         }
         try {
-            val sms = SmsManager.getDefault()
+            val defaultSmsSubscriptionId = SubscriptionManager.getDefaultSmsSubscriptionId()
+            if (defaultSmsSubscriptionId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                throw IllegalStateException("No default SMS SIM is selected. Set your Jio SIM as the default SMS SIM in Android SIM settings.")
+            }
+            val sms = SmsManager.getSmsManagerForSubscriptionId(defaultSmsSubscriptionId)
             val body = "Punjab BGMI Champions invites $playerName to join live commentary. Open and tap ACCEPT INVITATION: $inviteUrl"
             val parts = sms.divideMessage(body)
             if (parts.size > 1) sms.sendMultipartTextMessage(digits, null, parts, null, null)
@@ -2137,7 +2142,7 @@ class MainActivity : Activity() {
                     setPadding(0, 4, 4, 4)
                     isClickable = true
                     isFocusable = true
-                    setOnClickListener { createGuestCommentaryInvite(playerName) }
+                    setOnClickListener { requestPlayerGuestInvite(playerName, playerIndex) }
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 liveTeamPlayersPanel.addView(row)
             }
