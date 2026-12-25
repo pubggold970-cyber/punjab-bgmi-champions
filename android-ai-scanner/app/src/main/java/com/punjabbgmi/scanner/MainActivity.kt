@@ -1,6 +1,7 @@
 package com.punjabbgmi.scanner
 
 import android.app.Activity
+import android.telephony.SmsManager
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
@@ -58,6 +59,9 @@ class MainActivity : Activity() {
     private val faceCameraPermissionCode = 702
     private val youtubeLiveRequestCode = 705
     private val microphonePermissionCode = 706
+    private val guestSmsPermissionCode = 707
+    private var pendingGuestSmsPlayerName = ""
+    private var pendingGuestSmsPlayerIndex = -1
     private var pendingLiveUrl = ""
     private var guestCommentaryRoom: Room? = null
     private var guestHostAuthorizationKey = ""
@@ -111,7 +115,8 @@ class MainActivity : Activity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == LiveOverlayService.ACTION_GUEST_INVITE_PLAYER) {
                 val selectedPlayer = intent.getStringExtra(LiveOverlayService.EXTRA_GUEST_PLAYER_NAME).orEmpty()
-                if (selectedPlayer.isNotBlank()) createGuestCommentaryInvite(selectedPlayer)
+                val selectedIndex = intent.getIntExtra(LiveOverlayService.EXTRA_GUEST_PLAYER_INDEX, -1)
+                if (selectedPlayer.isNotBlank() && selectedIndex in 0 until 64) requestPlayerGuestInvite(selectedPlayer, selectedIndex)
                 return
             }
             if (intent?.action == FaceCameraOverlayService.ACTION_CREATE_GUEST_INVITE) {
@@ -703,7 +708,46 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun createGuestCommentaryInvite(playerName: String? = null) {
+    private fun requestPlayerGuestInvite(playerName: String, playerIndex: Int) {
+        val playerId = playerIds[playerIndex].ifBlank { ensurePlayerId(playerIndex) }
+        val phone = scorePreferences.getString("player_phone_$playerId", "").orEmpty().trim()
+        if (!phone.matches(Regex("(?:\\+91)?[6-9][0-9]{9}"))) {
+            guestCommentaryPanel.text = "Add a valid mobile number for $playerName in EDIT PLAYER NAMES."
+            status.text = guestCommentaryPanel.text
+            return
+        }
+        if (checkSelfPermission(android.Manifest.permission.SEND_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingGuestSmsPlayerName = playerName
+            pendingGuestSmsPlayerIndex = playerIndex
+            requestPermissions(arrayOf(android.Manifest.permission.SEND_SMS), guestSmsPermissionCode)
+            return
+        }
+        createGuestCommentaryInvite(playerName, playerIndex)
+    }
+
+    private fun sendPlayerGuestSms(playerName: String, playerIndex: Int, inviteUrl: String) {
+        val playerId = playerIds[playerIndex].ifBlank { ensurePlayerId(playerIndex) }
+        val phone = scorePreferences.getString("player_phone_$playerId", "").orEmpty().trim()
+        val digits = phone.removePrefix("+91")
+        if (!digits.matches(Regex("[6-9][0-9]{9}"))) {
+            guestCommentaryPanel.text = "Invite not sent: invalid mobile number for $playerName."
+            return
+        }
+        try {
+            val sms = SmsManager.getDefault()
+            val body = "Punjab BGMI Champions invites $playerName to join live commentary. Open and tap ACCEPT INVITATION: $inviteUrl"
+            val parts = sms.divideMessage(body)
+            if (parts.size > 1) sms.sendMultipartTextMessage(digits, null, parts, null, null)
+            else sms.sendTextMessage(digits, null, body, null, null)
+            guestCommentaryPanel.text = "Invite SMS submitted from this phone's default SIM to $playerName. Delivery is not confirmed by Android."
+            status.text = "Guest invite SMS submitted for $playerName."
+        } catch (error: Exception) {
+            guestCommentaryPanel.text = "SMS failed for $playerName: ${error.message ?: "check SIM, signal and SMS balance"}."
+            status.text = guestCommentaryPanel.text
+        }
+    }
+
+    private fun createGuestCommentaryInvite(playerName: String? = null, playerIndex: Int? = null) {
         val hostKey = mainScorePreferences.getString("cloud_sync_key", "").orEmpty().trim()
         if (hostKey.isBlank()) {
             guestCommentaryPanel.text = "Set up PBO Cloud Sync first. The private Cloud Sync key authorizes the host."
@@ -715,15 +759,17 @@ class MainActivity : Activity() {
                 guestCommentaryPanel.text = "The current guest room has no shareable invite link. End it and create a new invite."
                 return
             }
-            val invitedPlayer = playerName?.trim().orEmpty()
-            val playerLine = if (invitedPlayer.isBlank()) "" else " Player: $invitedPlayer.\n"
-            val shareText = "You are invited to join Punjab BGMI Champions live commentary.\n${playerLine}Open this link and tap ACCEPT INVITATION: $existingInvite\nNo app installation is needed."
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "PBO Guest Commentary Invite")
-                putExtra(Intent.EXTRA_TEXT, shareText)
+            if (playerIndex != null && !playerName.isNullOrBlank()) {
+                sendPlayerGuestSms(playerName, playerIndex, existingInvite)
+            } else {
+                val shareText = "You are invited to join Punjab BGMI Champions live commentary.\nOpen this link and tap ACCEPT INVITATION: $existingInvite\nNo app installation is needed."
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "PBO Guest Commentary Invite")
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                startActivity(Intent.createChooser(shareIntent, "Share Guest Commentary invite"))
             }
-            startActivity(Intent.createChooser(shareIntent, "Share Guest Commentary invite"))
             return
         }
         guestCommentaryPanel.text = "Creating a private invitation…"
@@ -827,15 +873,17 @@ class MainActivity : Activity() {
                             val inviteUrl = Uri.parse(guestPage).buildUpon().appendQueryParameter("code", invite).build().toString()
                             guestCommentaryInviteUrl = inviteUrl
                             guestCommentaryPanel.text = "GUEST INVITATION READY\n$inviteUrl\nRoom valid for up to 4 hours."
-                            val invitedPlayer = playerName?.trim().orEmpty()
-                            val playerLine = if (invitedPlayer.isBlank()) "" else " Player: $invitedPlayer.\n"
-                            val shareText = "You are invited to join Punjab BGMI Champions live commentary.\n${playerLine}Open this link and tap ACCEPT INVITATION: $inviteUrl\nNo app installation is needed."
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "PBO Guest Commentary Invite")
-                                putExtra(Intent.EXTRA_TEXT, shareText)
+                            if (playerIndex != null && !playerName.isNullOrBlank()) {
+                                sendPlayerGuestSms(playerName, playerIndex, inviteUrl)
+                            } else {
+                                val shareText = "You are invited to join Punjab BGMI Champions live commentary.\nOpen this link and tap ACCEPT INVITATION: $inviteUrl\nNo app installation is needed."
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "PBO Guest Commentary Invite")
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                }
+                                startActivity(Intent.createChooser(shareIntent, "Share Guest Commentary invite"))
                             }
-                            startActivity(Intent.createChooser(shareIntent, "Share Guest Commentary invite"))
                         } catch (error: Exception) {
                             guestCommentaryEventsJob?.cancel()
                             guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
@@ -890,7 +938,20 @@ class MainActivity : Activity() {
     @Deprecated("Legacy permission callback")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == faceCameraPermissionCode) {
+        if (requestCode == guestSmsPermissionCode) {
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED && pendingGuestSmsPlayerIndex in 0 until 64) {
+                val name = pendingGuestSmsPlayerName
+                val index = pendingGuestSmsPlayerIndex
+                pendingGuestSmsPlayerName = ""
+                pendingGuestSmsPlayerIndex = -1
+                createGuestCommentaryInvite(name, index)
+            } else {
+                pendingGuestSmsPlayerName = ""
+                pendingGuestSmsPlayerIndex = -1
+                status.text = "SMS permission denied. PBO could not send the guest invite."
+                if (::guestCommentaryPanel.isInitialized) guestCommentaryPanel.text = status.text
+            }
+        } else if (requestCode == faceCameraPermissionCode) {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 startFloatingOverlay()
             } else {
@@ -1920,10 +1981,21 @@ class MainActivity : Activity() {
                 setText(playerNames[teamIndex * 4 + slot])
             }
         }
+        val phoneFields = (0 until fieldCount).map { slot ->
+            val playerIndex = teamIndex * 4 + slot
+            val playerId = playerIds[playerIndex]
+            EditText(this).apply {
+                hint = "Player ${slot + 1} mobile number (10 digits)"
+                setSingleLine(true)
+                inputType = 3
+                setText(if (playerId.isBlank()) "" else scorePreferences.getString("player_phone_$playerId", "").orEmpty())
+            }
+        }
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 8, 24, 0)
             fields.forEach { addView(it) }
+            phoneFields.forEach { addView(it) }
         }
         AlertDialog.Builder(this)
             .setTitle("${teamNames[teamIndex]} · Player Names")
@@ -1940,6 +2012,12 @@ class MainActivity : Activity() {
                     val name = field.text.toString().trim()
                     playerNames[index] = name
                     val id = if (name.isNotBlank()) ensurePlayerId(index) else playerIds[index]
+                    val phone = phoneFields[slot].text.toString().trim().replace(" ", "").replace("-", "")
+                    if (phone.isNotBlank() && !phone.matches(Regex("(?:\\+91)?[6-9][0-9]{9}"))) {
+                        status.text = "Status: Enter a valid Indian mobile number for Player ${slot + 1}."
+                        return@setPositiveButton
+                    }
+                    if (id.isNotBlank()) editor.putString("player_phone_$id", phone)
                     editor.putString("player_name_$index", name)
                         .putString("player_id_$index", id)
                         .putInt("player_kills_$index", playerKills[index])
