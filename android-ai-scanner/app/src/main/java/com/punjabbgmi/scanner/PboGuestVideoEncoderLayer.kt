@@ -1,25 +1,24 @@
 package com.punjabbgmi.scanner
 
+import android.view.View
 import com.pedro.encoder.input.gl.render.filters.ViewFilterRender
 import com.pedro.library.generic.GenericStream
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.track.RemoteVideoTrack
-import kotlin.math.roundToInt
 
 /**
- * Adds the already-visible guest TextureView to the encoder's OpenGL output.
+ * Composites the guest renderer into RootEncoder's outgoing GL pipeline.
  *
- * The guest window remains the touch/control surface. Only its video renderer is
- * supplied to ViewFilterRender, so the window title and buttons are not drawn by
- * this filter. The filter is attached to the outgoing encoder pipeline, not to
- * Android's display capture.
+ * RootEncoder's ViewFilterRender does not measure/layout its View. The guest
+ * renderer must therefore be measured and laid out after the overlay window
+ * has attached it, before it is handed to the filter.
  */
 internal object PboGuestVideoEncoderLayer {
     private var stream: GenericStream? = null
     private var activeTrack: RemoteVideoTrack? = null
     private var renderer: TextureViewRenderer? = null
     private var filter: ViewFilterRender? = null
-    private var filterIndex = -1
+    private var pendingInstall: Runnable? = null
     private var geometry = Geometry()
     @Volatile private var statusListener: ((String) -> Unit)? = null
 
@@ -86,34 +85,50 @@ internal object PboGuestVideoEncoderLayer {
     private fun installFilterIfReady() {
         val currentStream = stream ?: return
         val videoView = renderer ?: return
-        if (filter != null) return
-        try {
-            val layer = ViewFilterRender().apply {
-                targetFps = 20
-                view = videoView
+        if (filter != null || pendingInstall != null) return
+
+        // Wait until WindowManager has measured/la[id] out the overlay renderer.
+        val install = Runnable {
+            synchronized(this) {
+                pendingInstall = null
+                if (stream !== currentStream || renderer !== videoView || filter != null) return@synchronized
+                try {
+                    val width = videoView.width
+                    val height = videoView.height
+                    if (width <= 0 || height <= 0) {
+                        statusListener?.invoke("Guest video renderer has no size yet; waiting for its layout.")
+                        videoView.postDelayed({ synchronized(this) { installFilterIfReady() } }, 120)
+                        return@synchronized
+                    }
+                    val widthSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
+                    val heightSpec = View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+                    videoView.measure(widthSpec, heightSpec)
+                    videoView.layout(0, 0, width, height)
+
+                    val layer = ViewFilterRender().apply {
+                        targetFps = 20
+                        isHardwareMode = true
+                        view = videoView
+                    }
+                    currentStream.getGlInterface().addFilter(layer)
+                    filter = layer
+                    applyGeometry()
+                    statusListener?.invoke("Guest video compositor attached to encoder; verify actual YouTube frames in device test.")
+                } catch (error: Exception) {
+                    filter?.let { old -> runCatching { currentStream.getGlInterface().removeFilter(old) }; runCatching { old.release() } }
+                    filter = null
+                    statusListener?.invoke("Guest video is NOT being sent: encoder compositor failed (" + (error.message ?: "unknown error") + ").")
+                }
             }
-            val gl = currentStream.getGlInterface()
-            gl.addFilter(layer)
-            filterIndex = gl.filtersCount() - 1
-            filter = layer
-            applyGeometry()
-            statusListener?.invoke("Guest video filter attached; encoded YouTube frames are NOT yet verified.")
-        } catch (error: Exception) {
-            // Keep the guest control window alive, but explicitly report that
-            // encoder composition failed instead of silently implying it is live.
-            filter?.let { runCatching { it.release() } }
-            filter = null
-            filterIndex = -1
-            statusListener?.invoke("Guest video is NOT being sent: encoder attachment failed (" + (error.message ?: "unknown error") + ").")
         }
+        pendingInstall = install
+        videoView.post(install)
     }
 
     private fun applyGeometry() {
         val layer = filter ?: return
         val g = geometry
         if (g.screenWidth <= 0 || g.screenHeight <= 0) return
-        // The overlay's pixel geometry is converted to percentages of the
-        // encoder frame; this keeps drag/resize/rotation in sync with RTMP.
         layer.setScale(
             g.width.toFloat() / g.screenWidth * 100f,
             g.height.toFloat() / g.screenHeight * 100f
@@ -122,21 +137,22 @@ internal object PboGuestVideoEncoderLayer {
             g.x.toFloat() / g.screenWidth * 100f,
             g.y.toFloat() / g.screenHeight * 100f
         )
-        layer.rotation = g.rotation.roundToInt()
+        layer.rotation = g.rotation.toInt()
     }
 
     private fun removeFilter() {
+        val videoView = renderer
+        pendingInstall?.let { pending -> videoView?.removeCallbacks(pending) }
+        pendingInstall = null
         val currentStream = stream
         val oldFilter = filter
-        if (currentStream != null && filterIndex >= 0) {
-            runCatching {
-                val gl = currentStream.getGlInterface()
-                if (filterIndex < gl.filtersCount()) gl.removeFilter(filterIndex)
-            }
+        if (currentStream != null && oldFilter != null) {
+            // Remove by object identity, not a cached index that may become stale
+            // when another encoder filter is inserted or removed.
+            runCatching { currentStream.getGlInterface().removeFilter(oldFilter) }
         }
         if (oldFilter != null) runCatching { oldFilter.release() }
         filter = null
-        filterIndex = -1
     }
 
     private fun detachInternal() {
