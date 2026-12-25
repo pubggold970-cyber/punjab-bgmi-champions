@@ -286,7 +286,7 @@ class LiveOverlayService : Service() {
         teams.forEach { team ->
             if (team.players.isEmpty()) return@forEach
             list.addView(label(team.name, 10f, 0xFFFFD447.toInt(), true))
-            team.players.forEach { (playerName, _) ->
+            team.players.forEachIndexed { slot, (playerName, _) ->
                 val player = TextView(this).apply {
                     text = "›  $playerName"
                     textSize = 12f
@@ -298,6 +298,7 @@ class LiveOverlayService : Service() {
                         val invite = Intent(ACTION_GUEST_INVITE_PLAYER).apply {
                             setPackage(packageName)
                             putExtra(EXTRA_GUEST_PLAYER_NAME, playerName)
+                            putExtra(EXTRA_GUEST_PLAYER_INDEX, team.index * 4 + slot)
                         }
                         sendBroadcast(invite)
                         controlExpanded = false
@@ -316,6 +317,7 @@ class LiveOverlayService : Service() {
     companion object {
         const val ACTION_GUEST_INVITE_PLAYER = "com.punjabbgmi.scanner.ACTION_GUEST_INVITE_PLAYER"
         const val EXTRA_GUEST_PLAYER_NAME = "guest_player_name"
+        const val EXTRA_GUEST_PLAYER_INDEX = "guest_player_index"
     }
 
     private fun playerKillsLabel(players: List<Pair<String, Int>>): String =
