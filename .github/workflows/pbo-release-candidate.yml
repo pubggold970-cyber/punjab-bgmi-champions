@@ -1,4 +1,4 @@
-name: PBO v0.5.8 Signed Test APK
+name: PBO v0.5.9 Signed Stable Update APK
 on:
   workflow_dispatch:
 
@@ -36,20 +36,20 @@ jobs:
           test -n "$ANDROID_KEY_PASSWORD" || (echo "Missing ANDROID_KEY_PASSWORD secret" && exit 1)
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/pbo-release.jks"
           test -s "$RUNNER_TEMP/pbo-release.jks"
-      - name: Build signed stable-ID candidate APK
+      - name: Build signed Stable PBO update APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/pbo-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle -p android-ai-scanner clean :app:assembleRelease --no-build-cache
-      - name: Verify package and version
+      - name: Verify stable package and upgrade version
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging android-ai-scanner/app/build/outputs/apk/release/app-release.apk | grep -E "package: name='com.punjabbgmi.pbo.stable' versionCode='19' versionName='0.5.8'"
-      - name: Upload signed test APK (no public release)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging android-ai-scanner/app/build/outputs/apk/release/app-release.apk | grep -E "package: name='com.punjabbgmi.pbo.stable' versionCode='20' versionName='0.5.9'"
+      - name: Upload signed Stable PBO update (private test artifact only)
         uses: actions/upload-artifact@v4
         with:
-          name: PBO-Live-Studio-v0.5.8-SIGNED-TEST
+          name: PBO-Live-Studio-v0.5.9-SIGNED-STABLE-UPDATE
           path: android-ai-scanner/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 7
