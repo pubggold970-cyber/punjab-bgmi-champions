@@ -11,8 +11,8 @@ android {
         applicationId = "com.punjabbgmi.pbo.stable"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.5.8"
+        versionCode = 20
+        versionName = "0.5.9"
     }
 
     signingConfigs {
@@ -27,7 +27,7 @@ android {
 
     buildTypes {
         getByName("debug") {
-            // Keep guest-commentary test builds separate from the installed stable PBO app.
+            // Debug builds remain isolated; only signed release candidates update Stable PBO.
             applicationIdSuffix = ".guesttest"
             versionNameSuffix = "-guesttest"
         }
