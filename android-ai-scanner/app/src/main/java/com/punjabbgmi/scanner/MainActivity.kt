@@ -806,7 +806,7 @@ class MainActivity : Activity() {
                             guestCommentaryPanel.text = "GUEST INVITATION READY\n$inviteUrl\nRoom valid for up to 4 hours."
                             val invitedPlayer = playerName?.trim().orEmpty()
                             val playerLine = if (invitedPlayer.isBlank()) "" else " Player: $invitedPlayer.\n"
-                            val shareText = "You are invited to join Punjab BGMI Champions live commentary.\n$playerLineOpen this link and tap ACCEPT INVITATION: $inviteUrl\nNo app installation is needed."
+                            val shareText = "You are invited to join Punjab BGMI Champions live commentary.\n${playerLine}Open this link and tap ACCEPT INVITATION: $inviteUrl\nNo app installation is needed."
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_SUBJECT, "PBO Guest Commentary Invite")
