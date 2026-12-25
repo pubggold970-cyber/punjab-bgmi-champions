@@ -1,4 +1,4 @@
-name: PBO v0.5.8 Signed Test APK
+name: PBO v0.5.9 Guest Commentary Signed Test APK
 on:
   workflow_dispatch:
 
@@ -45,11 +45,11 @@ jobs:
         run: gradle -p android-ai-scanner clean :app:assembleRelease --no-build-cache
       - name: Verify package and version
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging android-ai-scanner/app/build/outputs/apk/release/app-release.apk | grep -E "package: name='com.punjabbgmi.pbo.stable' versionCode='19' versionName='0.5.8'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging android-ai-scanner/app/build/outputs/apk/release/app-release.apk | grep -E "package: name='com.punjabbgmi.pbo.stable' versionCode='20' versionName='0.5.9'"
       - name: Upload signed test APK (no public release)
         uses: actions/upload-artifact@v4
         with:
-          name: PBO-Live-Studio-v0.5.8-SIGNED-TEST
+          name: PBO-Live-Studio-v0.5.9-GUEST-COMMENTARY-SIGNED-TEST
           path: android-ai-scanner/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 7
