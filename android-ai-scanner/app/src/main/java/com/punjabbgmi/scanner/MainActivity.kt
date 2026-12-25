@@ -73,6 +73,7 @@ class MainActivity : Activity() {
     private var autoCaptureRequestLaunched = false
     private var overlayStartPending = true
     private var overlayRunning = false
+    private var pboReceiverRegistered = false
     private var launchBgmiPending = false
     private val teamPoints = IntArray(16)
     private val playerNames = MutableList(64) { "" }
@@ -2075,11 +2076,14 @@ class MainActivity : Activity() {
             addAction(FaceCameraOverlayService.ACTION_CREATE_GUEST_INVITE)
             addAction(LiveOverlayService.ACTION_GUEST_INVITE_PLAYER)
         }
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(ocrReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(ocrReceiver, filter)
+        if (!pboReceiverRegistered) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(ocrReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(ocrReceiver, filter)
+            }
+            pboReceiverRegistered = true
         }
     }
 
@@ -2090,10 +2094,13 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        try {
-            unregisterReceiver(ocrReceiver)
-        } catch (_: IllegalArgumentException) {
-            // Receiver was not registered.
+        if (pboReceiverRegistered) {
+            try {
+                unregisterReceiver(ocrReceiver)
+            } catch (_: IllegalArgumentException) {
+                // Receiver was already unregistered.
+            }
+            pboReceiverRegistered = false
         }
         super.onDestroy()
     }
