@@ -128,6 +128,13 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
                     texture?.setBackgroundColor(0xEE101820.toInt())
                 }
             }
+            addControl("INVITE") {
+                // Keep the invite action in the existing host Face Camera window.
+                // MainActivity creates one private room and opens Android's share sheet.
+                sendBroadcast(
+                    Intent(ACTION_CREATE_GUEST_INVITE).setPackage(packageName)
+                )
+            }
             addControl("SAVE") { saveCameraLayout() }
             addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         }
