@@ -825,6 +825,7 @@ class MainActivity : Activity() {
                             guestCommentaryRoom = room
                             val guestPage = "https://pubggold970-cyber.github.io/punjab-bgmi-champions/guest-commentary.html"
                             val inviteUrl = Uri.parse(guestPage).buildUpon().appendQueryParameter("code", invite).build().toString()
+                            guestCommentaryInviteUrl = inviteUrl
                             guestCommentaryPanel.text = "GUEST INVITATION READY\n$inviteUrl\nRoom valid for up to 4 hours."
                             val invitedPlayer = playerName?.trim().orEmpty()
                             val playerLine = if (invitedPlayer.isBlank()) "" else " Player: $invitedPlayer.\n"
