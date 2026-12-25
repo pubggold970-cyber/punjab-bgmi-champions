@@ -107,6 +107,11 @@ class MainActivity : Activity() {
 
     private val ocrReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == LiveOverlayService.ACTION_GUEST_INVITE_PLAYER) {
+                val selectedPlayer = intent.getStringExtra(LiveOverlayService.EXTRA_GUEST_PLAYER_NAME).orEmpty()
+                if (selectedPlayer.isNotBlank()) createGuestCommentaryInvite(selectedPlayer)
+                return
+            }
             if (intent?.action == FaceCameraOverlayService.ACTION_CREATE_GUEST_INVITE) {
                 createGuestCommentaryInvite()
                 return
@@ -2068,6 +2073,7 @@ class MainActivity : Activity() {
         super.onStart()
         val filter = IntentFilter(CaptureService.ACTION_OCR_TEXT).apply {
             addAction(FaceCameraOverlayService.ACTION_CREATE_GUEST_INVITE)
+            addAction(LiveOverlayService.ACTION_GUEST_INVITE_PLAYER)
         }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(ocrReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
