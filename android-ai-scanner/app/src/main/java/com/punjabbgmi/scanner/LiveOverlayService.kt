@@ -22,6 +22,7 @@ class LiveOverlayService : Service() {
     private var root: FrameLayout? = null
     private var controlWindow: LinearLayout? = null
     private var controlList: LinearLayout? = null
+    private var controlScroll: ScrollView? = null
     private var controlExpanded = false
     private var controlSignature = ""
     private val handler = Handler(Looper.getMainLooper())
@@ -228,17 +229,18 @@ class LiveOverlayService : Service() {
             setBackgroundColor(0xFF174B86.toInt())
             setOnClickListener {
                 controlExpanded = !controlExpanded
-                controlList?.visibility = if (controlExpanded) View.VISIBLE else View.GONE
+                controlScroll?.visibility = if (controlExpanded) View.VISIBLE else View.GONE
                 updateControlWindowSize()
             }
         }
         container.addView(toggle, LinearLayout.LayoutParams(dp(52), dp(42)))
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         controlList = list
-        container.addView(ScrollView(this).apply {
+        controlScroll = ScrollView(this).apply {
             addView(list)
             visibility = View.GONE
-        }, LinearLayout.LayoutParams(dp(205), dp(300)))
+        }
+        container.addView(controlScroll, LinearLayout.LayoutParams(dp(205), dp(300)))
         controlWindow = container
         val params = WindowManager.LayoutParams(
             dp(62), WindowManager.LayoutParams.WRAP_CONTENT, type,
@@ -299,7 +301,7 @@ class LiveOverlayService : Service() {
                         }
                         sendBroadcast(invite)
                         controlExpanded = false
-                        controlList?.visibility = View.GONE
+                        controlScroll?.visibility = View.GONE
                         updateControlWindowSize()
                     }
                 }
@@ -346,6 +348,7 @@ class LiveOverlayService : Service() {
         controlWindow?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         controlWindow = null
         controlList = null
+        controlScroll = null
         super.onDestroy()
     }
 
