@@ -21,6 +21,12 @@ internal object PboGuestVideoEncoderLayer {
     private var filter: ViewFilterRender? = null
     private var filterIndex = -1
     private var geometry = Geometry()
+    @Volatile private var statusListener: ((String) -> Unit)? = null
+
+    @Synchronized
+    fun setStatusListener(listener: ((String) -> Unit)?) {
+        statusListener = listener
+    }
 
     private data class Geometry(
         val screenWidth: Int = 0,
@@ -91,12 +97,14 @@ internal object PboGuestVideoEncoderLayer {
             filterIndex = gl.filtersCount() - 1
             filter = layer
             applyGeometry()
-        } catch (_: Exception) {
-            // Keep the normal guest overlay alive if this phone cannot render
-            // Android's TextureView through the encoder filter.
+            statusListener?.invoke("Guest video filter attached; encoded YouTube frames are NOT yet verified.")
+        } catch (error: Exception) {
+            // Keep the guest control window alive, but explicitly report that
+            // encoder composition failed instead of silently implying it is live.
             filter?.let { runCatching { it.release() } }
             filter = null
             filterIndex = -1
+            statusListener?.invoke("Guest video is NOT being sent: encoder attachment failed (" + (error.message ?: "unknown error") + ").")
         }
     }
 
