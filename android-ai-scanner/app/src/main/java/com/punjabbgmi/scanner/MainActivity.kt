@@ -62,6 +62,7 @@ class MainActivity : Activity() {
     private var guestCommentaryRoom: Room? = null
     private var guestHostAuthorizationKey = ""
     private var guestCommentaryRoomName = ""
+    private var guestCommentaryInviteUrl = ""
     private var guestCommentaryJob: Job? = null
     private var guestCommentaryEventsJob: Job? = null
     private val guestAudioSinks = mutableMapOf<String, Pair<RemoteAudioTrack, AudioTrackSink>>()
@@ -692,6 +693,7 @@ class MainActivity : Activity() {
             guestCommentaryRoom = null
             guestHostAuthorizationKey = ""
             guestCommentaryRoomName = ""
+            guestCommentaryInviteUrl = ""
             try { room.disconnect() } catch (_: Exception) {}
             guestCommentaryPanel.text = if (closeError == null) {
                 "Guest Commentary ended. You can create a new invite."
@@ -708,7 +710,20 @@ class MainActivity : Activity() {
             return
         }
         if (guestCommentaryRoom != null) {
-            guestCommentaryPanel.text = "A Guest Commentary room is already connected. End that room before creating another."
+            val existingInvite = guestCommentaryInviteUrl
+            if (existingInvite.isBlank()) {
+                guestCommentaryPanel.text = "The current guest room has no shareable invite link. End it and create a new invite."
+                return
+            }
+            val invitedPlayer = playerName?.trim().orEmpty()
+            val playerLine = if (invitedPlayer.isBlank()) "" else " Player: $invitedPlayer.\\n"
+            val shareText = "You are invited to join Punjab BGMI Champions live commentary.\\n${playerLine}Open this link and tap ACCEPT INVITATION: $existingInvite\\nNo app installation is needed."
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "PBO Guest Commentary Invite")
+                putExtra(Intent.EXTRA_TEXT, shareText)
+            }
+            startActivity(Intent.createChooser(shareIntent, "Share Guest Commentary invite"))
             return
         }
         guestCommentaryPanel.text = "Creating a private invitation…"
@@ -794,6 +809,7 @@ class MainActivity : Activity() {
                                         guestCommentaryJob = null
                                         guestHostAuthorizationKey = ""
                                         guestCommentaryRoomName = ""
+                                        guestCommentaryInviteUrl = ""
                                         guestCommentaryPanel.post {
                                             guestCommentaryPanel.text = "Guest Commentary disconnected. Create a new invite to reconnect."
                                         }
