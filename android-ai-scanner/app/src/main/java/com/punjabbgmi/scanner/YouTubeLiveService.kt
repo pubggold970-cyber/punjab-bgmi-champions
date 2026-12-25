@@ -40,6 +40,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
 
     override fun onCreate() {
         super.onCreate()
+        PboGuestVideoEncoderLayer.setStatusListener { message -> update(message) }
         val filter = IntentFilter(ACTION_TOGGLE_MIC)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(micToggleReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(micToggleReceiver, filter)
@@ -137,6 +138,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
         guestMixSource?.let { PboGuestAudioBridge.detach(it) }
         guestMixSource = null
         PboGuestVideoEncoderLayer.setStream(null)
+        PboGuestVideoEncoderLayer.setStatusListener(null)
         try { stream?.stopStream() } catch (_: Exception) {}
         try { stream?.release() } catch (_: Exception) {}
         stream = null
