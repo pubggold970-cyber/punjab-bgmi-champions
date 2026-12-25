@@ -50,7 +50,7 @@ class MainActivity : Activity() {
     private lateinit var candidate: TextView
     private lateinit var teamSpinner: Spinner
     private lateinit var scoreBoard: TextView
-    private lateinit var liveTeamPlayersPanel: TextView
+    private lateinit var liveTeamPlayersPanel: LinearLayout
     private lateinit var totalPlayerKillsPanel: TextView
     private lateinit var playerNamesPanel: TextView
     private lateinit var teamAdapter: ArrayAdapter<String>
@@ -326,7 +326,11 @@ class MainActivity : Activity() {
             setOnClickListener { confirmResetMatchPoints() }
         }
         scoreBoard = panel("")
-        liveTeamPlayersPanel = panel("")
+        liveTeamPlayersPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 12, 12, 12)
+            setBackgroundColor(0xFF142638.toInt())
+        }
         totalPlayerKillsPanel = panel("")
         refreshScoreBoard()
         refreshPlayerNames()
@@ -691,7 +695,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun createGuestCommentaryInvite() {
+    private fun createGuestCommentaryInvite(playerName: String? = null) {
         val hostKey = mainScorePreferences.getString("cloud_sync_key", "").orEmpty().trim()
         if (hostKey.isBlank()) {
             guestCommentaryPanel.text = "Set up PBO Cloud Sync first. The private Cloud Sync key authorizes the host."
@@ -800,7 +804,9 @@ class MainActivity : Activity() {
                             val guestPage = "https://pubggold970-cyber.github.io/punjab-bgmi-champions/guest-commentary.html"
                             val inviteUrl = Uri.parse(guestPage).buildUpon().appendQueryParameter("code", invite).build().toString()
                             guestCommentaryPanel.text = "GUEST INVITATION READY\n$inviteUrl\nRoom valid for up to 4 hours."
-                            val shareText = "You are invited to join Punjab BGMI Champions live commentary.\nOpen this link and tap ACCEPT INVITATION: $inviteUrl\nNo app installation is needed."
+                            val invitedPlayer = playerName?.trim().orEmpty()
+                            val playerLine = if (invitedPlayer.isBlank()) "" else " Player: $invitedPlayer.\n"
+                            val shareText = "You are invited to join Punjab BGMI Champions live commentary.\n$playerLineOpen this link and tap ACCEPT INVITATION: $inviteUrl\nNo app installation is needed."
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_SUBJECT, "PBO Guest Commentary Invite")
@@ -1984,12 +1990,13 @@ class MainActivity : Activity() {
         if (!::scoreBoard.isInitialized) return
         if (activeTeamCount == 0) {
             scoreBoard.text = "No teams added yet."
-            liveTeamPlayersPanel.text = "No team players added yet."
+            liveTeamPlayersPanel.removeAllViews()
+            liveTeamPlayersPanel.addView(label("No team players added yet.", 13f))
             totalPlayerKillsPanel.text = "No player statistics yet."
             return
         }
 
-        // Main leaderboard shows team points only. Player kill details stay in separate panels.
+        // Keep the existing YouTube-facing team leaderboard unchanged.
         scoreBoard.text = (0 until activeTeamCount)
             .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenByDescending { teamTotalKills(it) }.thenBy { it })
             .mapIndexed { rank, index ->
@@ -1997,22 +2004,54 @@ class MainActivity : Activity() {
             }
             .joinToString("\n")
 
-        // Screenshot-style team roster: each registered player with kills in this live match.
-        val teamRows = (0 until activeTeamCount).flatMap { team ->
+        // Existing team/player panel: show current-match kills and tournament total.
+        // A team elimination dims its header and every player row; Invite remains available.
+        liveTeamPlayersPanel.removeAllViews()
+        var visiblePlayers = 0
+        for (team in 0 until activeTeamCount) {
             val players = (0 until playerCounts[team]).mapNotNull { slot ->
                 val playerIndex = team * 4 + slot
-                playerNames[playerIndex].takeIf { it.isNotBlank() }?.let { name ->
-                    "   $name     ${playerMatchKills[playerIndex]} kills"
-                }
+                playerNames[playerIndex].takeIf { it.isNotBlank() }?.let { playerIndex to it }
             }
-            if (players.isEmpty()) emptyList()
-            else listOf("${teamNames[team]}") + players
+            if (players.isEmpty()) continue
+            val eliminated = team in eliminationOrder
+            val dimColor = 0xFF777777.toInt()
+            liveTeamPlayersPanel.addView(TextView(this).apply {
+                text = if (eliminated) "${teamNames[team]} · ELIMINATED" else teamNames[team]
+                textSize = 13f
+                setTextColor(if (eliminated) dimColor else 0xFFF3C45B.toInt())
+                setPadding(0, 8, 0, 4)
+            })
+            for ((playerIndex, playerName) in players) {
+                visiblePlayers++
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, 2, 0, 2)
+                }
+                row.addView(TextView(this).apply {
+                    text = "$playerName   ${playerMatchKills[playerIndex]} (${playerKills[playerIndex]})"
+                    textSize = 12f
+                    setTextColor(if (eliminated) dimColor else 0xFFFFFFFF.toInt())
+                    setPadding(0, 4, 4, 4)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(Button(this).apply {
+                    text = "INVITE"
+                    isAllCaps = false
+                    textSize = 10f
+                    minHeight = 0
+                    minimumHeight = 0
+                    setPadding(8, 0, 8, 0)
+                    setOnClickListener { createGuestCommentaryInvite(playerName) }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)))
+                liveTeamPlayersPanel.addView(row)
+            }
         }
-        liveTeamPlayersPanel.text = if (teamRows.isEmpty()) {
-            "No players added yet. Add players to each team."
-        } else teamRows.joinToString("\n")
+        if (visiblePlayers == 0) {
+            liveTeamPlayersPanel.addView(label("No players added yet. Add players to each team.", 13f))
+        }
 
-        // Separate all-player total kill list, ranked by tournament kills across matches.
+        // Keep the existing all-player tournament kill ranking panel unchanged.
         val totalRows = (0 until activeTeamCount).flatMap { team ->
             (0 until playerCounts[team]).mapNotNull { slot ->
                 val playerIndex = team * 4 + slot
@@ -2028,6 +2067,8 @@ class MainActivity : Activity() {
             "${rank + 1}. ${row.first} — ${row.third} total kills · ${row.second}"
         }.joinToString("\n")
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onStart() {
         super.onStart()
