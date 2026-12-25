@@ -716,8 +716,8 @@ class MainActivity : Activity() {
                 return
             }
             val invitedPlayer = playerName?.trim().orEmpty()
-            val playerLine = if (invitedPlayer.isBlank()) "" else " Player: $invitedPlayer.\\n"
-            val shareText = "You are invited to join Punjab BGMI Champions live commentary.\\n${playerLine}Open this link and tap ACCEPT INVITATION: $existingInvite\\nNo app installation is needed."
+            val playerLine = if (invitedPlayer.isBlank()) "" else " Player: $invitedPlayer.\n"
+            val shareText = "You are invited to join Punjab BGMI Champions live commentary.\n${playerLine}Open this link and tap ACCEPT INVITATION: $existingInvite\nNo app installation is needed."
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, "PBO Guest Commentary Invite")
