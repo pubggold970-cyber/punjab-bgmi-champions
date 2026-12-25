@@ -2034,16 +2034,10 @@ class MainActivity : Activity() {
                     textSize = 12f
                     setTextColor(if (eliminated) dimColor else 0xFFFFFFFF.toInt())
                     setPadding(0, 4, 4, 4)
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                row.addView(Button(this).apply {
-                    text = "INVITE"
-                    isAllCaps = false
-                    textSize = 10f
-                    minHeight = 0
-                    minimumHeight = 0
-                    setPadding(8, 0, 8, 0)
+                    isClickable = true
+                    isFocusable = true
                     setOnClickListener { createGuestCommentaryInvite(playerName) }
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 liveTeamPlayersPanel.addView(row)
             }
         }
