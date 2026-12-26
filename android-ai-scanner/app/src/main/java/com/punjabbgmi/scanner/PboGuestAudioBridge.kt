@@ -62,3 +62,34 @@ object PboGuestAudioBridge {
         activeMixer?.setGuestPcm16(output)
     }
 }
+
+
+/** Converts Android playback-capture PCM (48 kHz stereo) to the mixer's 32 kHz stereo clock. */
+object PboGameAudioBridge {
+    @Volatile private var activeMixer: PboGuestMixAudioSource? = null
+
+    fun attach(mixer: PboGuestMixAudioSource) { activeMixer = mixer }
+
+    fun detach(mixer: PboGuestMixAudioSource) {
+        if (activeMixer === mixer) activeMixer = null
+    }
+
+    fun submitPcm16(data: ByteArray, sampleRate: Int = 48000, channels: Int = 2) {
+        if (sampleRate <= 0 || channels <= 0 || data.size < channels * 2) return
+        val input = java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val inputFrames = data.size / (channels * 2)
+        val outputFrames = (inputFrames.toLong() * 32000L / sampleRate).toInt()
+        if (outputFrames <= 0) return
+        val output = ByteArray(outputFrames * 4)
+        val target = java.nio.ByteBuffer.wrap(output).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (frame in 0 until outputFrames) {
+            val sourceFrame = minOf(inputFrames - 1, (frame.toLong() * sampleRate / 32000L).toInt())
+            val base = sourceFrame * channels
+            val left = input.getShort(base * 2)
+            val right = if (channels > 1) input.getShort((base + 1) * 2) else left
+            target.putShort(frame * 4, left)
+            target.putShort(frame * 4 + 2, right)
+        }
+        activeMixer?.setGamePcm16(output)
+    }
+}

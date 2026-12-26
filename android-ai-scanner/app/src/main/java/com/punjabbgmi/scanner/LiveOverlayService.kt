@@ -53,10 +53,12 @@ class LiveOverlayService : Service() {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_SECURE,
                 PixelFormat.TRANSLUCENT
             )
             wm.addView(root, params)
+            PboLeaderboardVideoEncoderLayer.setView(root)
         }
         ensureControlWindow()
         handler.removeCallbacks(tick)
@@ -345,6 +347,7 @@ class LiveOverlayService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        PboLeaderboardVideoEncoderLayer.setView(null)
         root?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         root = null
         controlWindow?.let { try { wm.removeView(it) } catch (_: Exception) {} }

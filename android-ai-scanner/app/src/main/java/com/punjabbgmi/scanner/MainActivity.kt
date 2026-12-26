@@ -74,6 +74,9 @@ class MainActivity : Activity() {
     private lateinit var guestCommentaryPanel: TextView
     private lateinit var youtubeServerInput: EditText
     private lateinit var youtubeKeyInput: EditText
+    private lateinit var roomPrivacyButton: Button
+    private var roomPrivacyEnabled = true
+    private var youtubeLiveActive = false
     private val PBO_BACKUP_CREATE_REQUEST = 703
     private val PBO_BACKUP_RESTORE_REQUEST = 704
     private var autoCaptureRequestLaunched = false
@@ -114,6 +117,15 @@ class MainActivity : Activity() {
 
     private val ocrReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == YouTubeLiveService.ACTION_LIVE_STATE) {
+                youtubeLiveActive = intent.getBooleanExtra(YouTubeLiveService.EXTRA_LIVE_ACTIVE, false)
+                roomPrivacyEnabled = intent.getBooleanExtra(YouTubeLiveService.EXTRA_PRIVACY_ENABLED, true)
+                roomPrivacyButton.isEnabled = youtubeLiveActive
+                roomPrivacyButton.text = if (roomPrivacyEnabled) "SHOW GAME · ROOM PRIVACY ON" else "HIDE GAME · ROOM PRIVACY OFF"
+                val liveMessage = intent.getStringExtra(YouTubeLiveService.EXTRA_LIVE_MESSAGE).orEmpty()
+                if (liveMessage.isNotBlank()) status.text = liveMessage
+                return
+            }
             if (intent?.action == LiveOverlayService.ACTION_GUEST_INVITE_PLAYER) {
                 val selectedPlayer = intent.getStringExtra(LiveOverlayService.EXTRA_GUEST_PLAYER_NAME).orEmpty()
                 val selectedIndex = intent.getIntExtra(LiveOverlayService.EXTRA_GUEST_PLAYER_INDEX, -1)
@@ -157,7 +169,7 @@ class MainActivity : Activity() {
         val stop = Button(this).apply {
             text = "STOP CAPTURE"
             setOnClickListener {
-                stopService(Intent(this@MainActivity, CaptureService::class.java))
+                startService(Intent(this@MainActivity, CaptureService::class.java).setAction(CaptureService.ACTION_STOP))
                 status.text = "Status: Stopped"
             }
         }
@@ -196,16 +208,33 @@ class MainActivity : Activity() {
             text = "START YOUTUBE LIVE · GAME + FACE + MIC"
             setOnClickListener { startYouTubeLive() }
         }
+        roomPrivacyButton = Button(this).apply {
+            text = "SHOW GAME · ROOM PRIVACY ON"
+            isEnabled = false
+            setOnClickListener {
+                if (!youtubeLiveActive) {
+                    status.text = "Start YouTube Live first. Room Privacy control is enabled only while the encoder is running."
+                    return@setOnClickListener
+                }
+                roomPrivacyEnabled = !roomPrivacyEnabled
+                val privacyIntent = Intent(this@MainActivity, YouTubeLiveService::class.java).apply {
+                    action = YouTubeLiveService.ACTION_SET_ROOM_PRIVACY
+                    putExtra(YouTubeLiveService.EXTRA_PRIVACY_ENABLED, roomPrivacyEnabled)
+                }
+                startService(privacyIntent)
+                text = if (roomPrivacyEnabled) "SHOW GAME · ROOM PRIVACY ON" else "HIDE GAME · ROOM PRIVACY OFF"
+                status.text = if (roomPrivacyEnabled) "ROOM PRIVACY ON · BGMI video hidden from YouTube." else "ROOM PRIVACY OFF · BGMI video visible on YouTube."
+            }
+        }
         val stopYouTubeLive = Button(this).apply {
             text = "END YOUTUBE LIVE"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, YouTubeLiveService::class.java).setAction(YouTubeLiveService.ACTION_STOP))
-                status.text = "YouTube Live stopped. Restarting BGMI OCR permission…"
-                window.decorView.postDelayed({
-                    autoCaptureRequestLaunched = false
-                    val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                    requestScreenCapture(manager)
-                }, 1200L)
+                roomPrivacyEnabled = true
+                youtubeLiveActive = false
+                roomPrivacyButton.isEnabled = false
+                roomPrivacyButton.text = "SHOW GAME · ROOM PRIVACY ON"
+                status.text = "YouTube Live stopped. BGMI OCR capture remains active."
             }
         }
         guestCommentaryPanel = panel("Guest Commentary is not connected.")
@@ -357,10 +386,11 @@ class MainActivity : Activity() {
         layout.addView(hideOverlay)
         layout.addView(stopFaceCamera)
         layout.addView(label("DIRECT YOUTUBE LIVE · RTMPS", 14f, 0xFFF3C45B.toInt()))
-        layout.addView(label("NOTE: Live streaming uses a fresh Android screen-capture session. Automatic OCR scanning pauses during the stream and is requested again after End Live.", 12f))
+        layout.addView(label("YouTube Live shares the existing OCR capture session. ROOM PRIVACY hides only BGMI video; leaderboard and audio stay active.", 12f))
         layout.addView(youtubeServerInput)
         layout.addView(youtubeKeyInput)
         layout.addView(startYouTubeLive)
+        layout.addView(roomPrivacyButton)
         layout.addView(stopYouTubeLive)
         layout.addView(label("GUEST COMMENTARY", 14f, 0xFFF3C45B.toInt()))
         layout.addView(createGuestInvite)
@@ -420,6 +450,7 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(layout) })
         receiveCloudSyncIntent(intent)
         receiveLiveControlIntent(intent)
+        PboUpdateChecker.checkOnLaunch(this)
 
         // Start the permission flow automatically when the app opens. Android still
         // requires the user to approve screen sharing for each capture session.
@@ -931,13 +962,20 @@ class MainActivity : Activity() {
     }
 
     private fun launchYouTubeScreenCapture() {
-        // Android 14+ permits only one MediaProjection session per consent token.
-        // Stop OCR capture before requesting the dedicated live projection.
-        stopService(Intent(this, CaptureService::class.java))
-        autoCaptureRequestLaunched = true
-        status.text = "Approve Android screen sharing to start the YouTube stream."
-        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        startActivityForResult(manager.createScreenCaptureIntent(), youtubeLiveRequestCode)
+        // Reuse the already-running CaptureService MediaProjection. It fans out
+        // the same frames to OCR and the YouTube encoder; never request a second session.
+        roomPrivacyEnabled = true
+        youtubeLiveActive = false
+        if (::roomPrivacyButton.isInitialized) {
+            roomPrivacyButton.isEnabled = false
+            roomPrivacyButton.text = "SHOW GAME · ROOM PRIVACY ON"
+        }
+        val liveIntent = Intent(this, YouTubeLiveService::class.java).apply {
+            action = YouTubeLiveService.ACTION_START
+            putExtra(YouTubeLiveService.EXTRA_RTMP_URL, pendingLiveUrl)
+        }
+        status.text = "Starting YouTube Live with ROOM PRIVACY ON. BGMI video stays hidden until SHOW GAME."
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(liveIntent) else startService(liveIntent)
     }
 
     @Deprecated("Legacy permission callback")
@@ -2175,6 +2213,7 @@ class MainActivity : Activity() {
         val filter = IntentFilter(CaptureService.ACTION_OCR_TEXT).apply {
             addAction(FaceCameraOverlayService.ACTION_CREATE_GUEST_INVITE)
             addAction(LiveOverlayService.ACTION_GUEST_INVITE_PLAYER)
+            addAction(YouTubeLiveService.ACTION_LIVE_STATE)
         }
         if (!pboReceiverRegistered) {
             if (Build.VERSION.SDK_INT >= 33) {
@@ -2284,24 +2323,6 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 status.text = "Restore failed: " + (e.message ?: "Invalid backup file")
                 AlertDialog.Builder(this).setTitle("RESTORE FAILED").setMessage(status.text).setPositiveButton("OK", null).show()
-            }
-            return
-        }
-        if (requestCode == youtubeLiveRequestCode) {
-            if (resultCode == RESULT_OK && data != null) {
-                val liveIntent = Intent(this, YouTubeLiveService::class.java).apply {
-                    action = YouTubeLiveService.ACTION_START
-                    putExtra(YouTubeLiveService.EXTRA_RESULT_CODE, resultCode)
-                    putExtra(YouTubeLiveService.EXTRA_RESULT_DATA, data)
-                    putExtra(YouTubeLiveService.EXTRA_RTMP_URL, pendingLiveUrl)
-                }
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(liveIntent) else startService(liveIntent)
-                status.text = "YouTube Live starting · Game capture + microphone. Face camera is optional."
-            } else {
-                status.text = "YouTube screen-sharing permission cancelled. Restarting OCR…"
-                autoCaptureRequestLaunched = false
-                val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                requestScreenCapture(manager)
             }
             return
         }
