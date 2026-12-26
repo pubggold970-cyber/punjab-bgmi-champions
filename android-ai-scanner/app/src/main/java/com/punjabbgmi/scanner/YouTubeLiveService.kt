@@ -4,18 +4,18 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.ComponentName
 import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
+import android.content.ServiceConnection
 import android.os.Build
 import android.os.IBinder
 import android.content.pm.ServiceInfo
 import com.pedro.common.ConnectChecker
+import com.pedro.encoder.input.sources.video.BufferVideoSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
-import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.library.generic.GenericStream
 
 class YouTubeLiveService : Service(), ConnectChecker {
@@ -23,17 +23,59 @@ class YouTubeLiveService : Service(), ConnectChecker {
         const val ACTION_START = "com.punjabbgmi.pbo.YOUTUBE_START"
         const val ACTION_STOP = "com.punjabbgmi.pbo.YOUTUBE_STOP"
         const val ACTION_TOGGLE_MIC = "com.punjabbgmi.pbo.YOUTUBE_TOGGLE_MIC"
-        const val EXTRA_RESULT_CODE = "youtube_result_code"
-        const val EXTRA_RESULT_DATA = "youtube_result_data"
+        const val ACTION_SET_ROOM_PRIVACY = "com.punjabbgmi.pbo.SET_ROOM_PRIVACY"
+        const val EXTRA_PRIVACY_ENABLED = "room_privacy_enabled"
         const val EXTRA_RTMP_URL = "youtube_rtmp_url"
         private const val CHANNEL_ID = "pbo_youtube_live"
         private const val NOTIFICATION_ID = 74
+        private const val VIDEO_WIDTH = 854
+        private const val VIDEO_HEIGHT = 480
     }
 
-    private var projection: MediaProjection? = null
     private var stream: GenericStream? = null
+    private var videoSource: BufferVideoSource? = null
     private var guestMixSource: PboGuestMixAudioSource? = null
+    private var captureBinder: CaptureService.LocalBinder? = null
+    private var captureBound = false
+    private var pendingEndpoint = ""
+    @Volatile private var roomPrivacyEnabled = true
+    private val privateFrame = IntArray(VIDEO_WIDTH * VIDEO_HEIGHT) { android.graphics.Color.BLACK }
     private var stopped = false
+
+    private val captureConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val binder = service as? CaptureService.LocalBinder
+            if (binder == null || !binder.isCapturing()) {
+                update("Room capture is not active. Start screen capture/OCR before YouTube Live.")
+                stopLive()
+                stopSelf()
+                return
+            }
+            captureBinder = binder
+            binder.setLiveFrameListener { pixels ->
+                val source = videoSource ?: return@setLiveFrameListener
+                // Privacy suppresses only the game frame. PBO/guest GL layers and
+                // the existing audio mixer remain attached to the encoder.
+                source.setBuffer(if (roomPrivacyEnabled) privateFrame else pixels)
+            }
+            try {
+                stream?.startStream(pendingEndpoint)
+                update("Connecting · ROOM PRIVACY ON (game video hidden)")
+            } catch (error: Exception) {
+                update("YouTube stream could not start: ${error.message ?: "unknown error"}")
+                stopLive()
+                stopSelf()
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            captureBinder?.setLiveFrameListener(null)
+            captureBinder = null
+            roomPrivacyEnabled = true
+            update("Capture connection lost · game video held hidden")
+        }
+    }
+
     private val micToggleReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) { toggleMicrophone() }
     }
@@ -52,59 +94,57 @@ class YouTubeLiveService : Service(), ConnectChecker {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopLive()
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopLive()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_SET_ROOM_PRIVACY -> {
+                roomPrivacyEnabled = intent.getBooleanExtra(EXTRA_PRIVACY_ENABLED, true)
+                update(if (roomPrivacyEnabled) "ROOM PRIVACY ON · game video hidden" else "ROOM PRIVACY OFF · game video visible")
+                return START_NOT_STICKY
+            }
+        }
+
+        val endpoint = intent?.getStringExtra(EXTRA_RTMP_URL).orEmpty()
+        if (endpoint.isBlank()) {
+            update("Missing YouTube RTMP destination.")
             stopSelf()
             return START_NOT_STICKY
         }
-        val notification = notification("Preparing direct YouTube stream…")
+        if (stream != null) {
+            update("YouTube Live is already running.")
+            return START_NOT_STICKY
+        }
+
+        stopped = false
+        roomPrivacyEnabled = true // Fail closed: never expose the game until host presses SHOW GAME.
+        pendingEndpoint = endpoint
+        val notification = notification("Preparing shared OCR + YouTube capture…")
         if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION_ID, notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } else startForeground(NOTIFICATION_ID, notification)
 
-        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
-        val data = if (Build.VERSION.SDK_INT >= 33) {
-            intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent?.getParcelableExtra(EXTRA_RESULT_DATA)
-        }
-        val endpoint = intent?.getStringExtra(EXTRA_RTMP_URL).orEmpty()
-        if (data == null || endpoint.isBlank()) {
-            update("Missing screen permission or RTMP destination.")
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
         try {
-            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            projection = manager.getMediaProjection(resultCode, data)
-                ?: throw IllegalStateException("Android did not provide screen capture")
-            projection?.registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() {
-                    stopLive()
-                    stopSelf()
-                }
-            }, android.os.Handler(mainLooper))
-
             val mixer = PboGuestMixAudioSource()
             val encoder = GenericStream(this, this, NoVideoSource(), mixer)
-            val videoReady = encoder.prepareVideo(854, 480, 650_000, rotation = 0)
+            val videoReady = encoder.prepareVideo(VIDEO_WIDTH, VIDEO_HEIGHT, 650_000, rotation = 0)
             val audioReady = encoder.prepareAudio(32000, true, 64000, echoCanceler = true, noiseSuppressor = true)
             if (!videoReady || !audioReady) throw IllegalStateException("This phone could not prepare video/audio encoding")
-            // MediaProjection may deliver frames only when the game screen changes.
-            // Force encoder renders so the independent PBO leaderboard layer keeps
-            // refreshing even during static/loading screens and between OCR updates.
             encoder.getGlInterface().setForceRender(true, 15)
-            encoder.changeVideoSource(ScreenSource(applicationContext, projection!!))
+            val source = BufferVideoSource(BufferVideoSource.Format.ARGB, 650_000)
+            encoder.changeVideoSource(source)
             PboGuestVideoEncoderLayer.setStream(encoder)
             PboLeaderboardVideoEncoderLayer.setStream(encoder)
             guestMixSource = mixer
             PboGuestAudioBridge.attach(mixer)
+            videoSource = source
             stream = encoder
-            update("Connecting to YouTube…")
-            encoder.startStream(endpoint)
+
+            captureBound = bindService(Intent(this, CaptureService::class.java), captureConnection, Context.BIND_AUTO_CREATE)
+            if (!captureBound) throw IllegalStateException("Could not connect to the existing OCR capture session")
+            update("Waiting for shared OCR capture frames · privacy ON")
         } catch (error: Exception) {
             update("Stream could not start: ${error.message ?: "unknown error"}")
             stopLive()
@@ -141,6 +181,12 @@ class YouTubeLiveService : Service(), ConnectChecker {
     private fun stopLive() {
         if (stopped) return
         stopped = true
+        captureBinder?.setLiveFrameListener(null)
+        captureBinder = null
+        if (captureBound) {
+            try { unbindService(captureConnection) } catch (_: Exception) {}
+            captureBound = false
+        }
         guestMixSource?.let { PboGuestAudioBridge.detach(it) }
         guestMixSource = null
         PboGuestVideoEncoderLayer.setStream(null)
@@ -150,8 +196,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
         try { stream?.stopStream() } catch (_: Exception) {}
         try { stream?.release() } catch (_: Exception) {}
         stream = null
-        try { projection?.stop() } catch (_: Exception) {}
-        projection = null
+        videoSource = null
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
 
@@ -164,7 +209,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onConnectionStarted(url: String) { update("Connecting to YouTube…") }
-    override fun onConnectionSuccess() { update("LIVE · YouTube connection established") }
+    override fun onConnectionSuccess() { update("LIVE · YouTube connection established · ROOM PRIVACY ON") }
     override fun onNewBitrate(bitrate: Long) { update("LIVE · ${bitrate / 1000} kbps") }
     override fun onConnectionFailed(reason: String) { update("YouTube connection failed: ${reason.take(100)}") }
     override fun onDisconnect() { update("YouTube stream disconnected") }
