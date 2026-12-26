@@ -331,5 +331,6 @@ class FaceCameraOverlayService : Service(), TextureView.SurfaceTextureListener {
 
     companion object {
         const val ACTION_STOP = "com.punjabbgmi.scanner.action.STOP_FACE_CAMERA"
+        const val ACTION_CREATE_GUEST_INVITE = "com.punjabbgmi.scanner.action.CREATE_GUEST_INVITE"
     }
 }

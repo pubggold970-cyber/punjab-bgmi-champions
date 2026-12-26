@@ -1,6 +1,8 @@
 package com.punjabbgmi.scanner
 
 import android.app.Activity
+import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
@@ -27,8 +29,21 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.ByteBuffer
 import java.text.Normalizer
 import java.util.UUID
+import io.livekit.android.LiveKit
+import io.livekit.android.room.Room
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.events.collect
+import io.livekit.android.room.track.RemoteAudioTrack
+import io.livekit.android.room.track.RemoteVideoTrack
+import livekit.org.webrtc.AudioTrackSink
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
@@ -37,7 +52,7 @@ class MainActivity : Activity() {
     private lateinit var candidate: TextView
     private lateinit var teamSpinner: Spinner
     private lateinit var scoreBoard: TextView
-    private lateinit var liveTeamPlayersPanel: TextView
+    private lateinit var liveTeamPlayersPanel: LinearLayout
     private lateinit var totalPlayerKillsPanel: TextView
     private lateinit var playerNamesPanel: TextView
     private lateinit var teamAdapter: ArrayAdapter<String>
@@ -45,7 +60,18 @@ class MainActivity : Activity() {
     private val faceCameraPermissionCode = 702
     private val youtubeLiveRequestCode = 705
     private val microphonePermissionCode = 706
+    private val guestSmsPermissionCode = 707
+    private var pendingGuestSmsPlayerName = ""
+    private var pendingGuestSmsPlayerIndex = -1
     private var pendingLiveUrl = ""
+    private var guestCommentaryRoom: Room? = null
+    private var guestHostAuthorizationKey = ""
+    private var guestCommentaryRoomName = ""
+    private var guestCommentaryInviteUrl = ""
+    private var guestCommentaryJob: Job? = null
+    private var guestCommentaryEventsJob: Job? = null
+    private val guestAudioSinks = mutableMapOf<String, Pair<RemoteAudioTrack, AudioTrackSink>>()
+    private lateinit var guestCommentaryPanel: TextView
     private lateinit var youtubeServerInput: EditText
     private lateinit var youtubeKeyInput: EditText
     private val PBO_BACKUP_CREATE_REQUEST = 703
@@ -53,6 +79,7 @@ class MainActivity : Activity() {
     private var autoCaptureRequestLaunched = false
     private var overlayStartPending = true
     private var overlayRunning = false
+    private var pboReceiverRegistered = false
     private var launchBgmiPending = false
     private val teamPoints = IntArray(16)
     private val playerNames = MutableList(64) { "" }
@@ -87,6 +114,16 @@ class MainActivity : Activity() {
 
     private val ocrReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == LiveOverlayService.ACTION_GUEST_INVITE_PLAYER) {
+                val selectedPlayer = intent.getStringExtra(LiveOverlayService.EXTRA_GUEST_PLAYER_NAME).orEmpty()
+                val selectedIndex = intent.getIntExtra(LiveOverlayService.EXTRA_GUEST_PLAYER_INDEX, -1)
+                if (selectedPlayer.isNotBlank() && selectedIndex in 0 until 64) requestPlayerGuestInvite(selectedPlayer, selectedIndex)
+                return
+            }
+            if (intent?.action == FaceCameraOverlayService.ACTION_CREATE_GUEST_INVITE) {
+                createGuestCommentaryInvite()
+                return
+            }
             val text = intent?.getStringExtra(CaptureService.EXTRA_OCR_TEXT).orEmpty()
             if (text.isBlank()) return
             recognized.text = text
@@ -170,6 +207,19 @@ class MainActivity : Activity() {
                     requestScreenCapture(manager)
                 }, 1200L)
             }
+        }
+        guestCommentaryPanel = panel("Guest Commentary is not connected.")
+        val createGuestInvite = Button(this).apply {
+            text = "CREATE GUEST COMMENTARY INVITE"
+            setOnClickListener { createGuestCommentaryInvite() }
+        }
+        val guestControls = Button(this).apply {
+            text = "GUEST COMMENTARY · MANAGE GUESTS"
+            setOnClickListener { showGuestCommentaryControls() }
+        }
+        val endGuestCommentaryButton = Button(this).apply {
+            text = "END GUEST COMMENTARY"
+            setOnClickListener { endGuestCommentary() }
         }
         val openBgmi = Button(this).apply {
             text = "OPEN BGMI + SHOW TEAM LEADERBOARD"
@@ -289,7 +339,11 @@ class MainActivity : Activity() {
             setOnClickListener { confirmResetMatchPoints() }
         }
         scoreBoard = panel("")
-        liveTeamPlayersPanel = panel("")
+        liveTeamPlayersPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 12, 12, 12)
+            setBackgroundColor(0xFF142638.toInt())
+        }
         totalPlayerKillsPanel = panel("")
         refreshScoreBoard()
         refreshPlayerNames()
@@ -308,6 +362,11 @@ class MainActivity : Activity() {
         layout.addView(youtubeKeyInput)
         layout.addView(startYouTubeLive)
         layout.addView(stopYouTubeLive)
+        layout.addView(label("GUEST COMMENTARY", 14f, 0xFFF3C45B.toInt()))
+        layout.addView(createGuestInvite)
+        layout.addView(guestControls)
+        layout.addView(endGuestCommentaryButton)
+        layout.addView(guestCommentaryPanel)
         layout.addView(openBgmi)
         layout.addView(label("LATEST SCREEN TEXT · ON-DEVICE OCR", 14f, 0xFFF3C45B.toInt()))
         layout.addView(recognized)
@@ -429,6 +488,425 @@ class MainActivity : Activity() {
         status.text = if (isPracticeMode) "Practice Match is active. Teams, players, kills and points are separate from the main tournament." else "Main Tournament is active. Official tournament data is unchanged."
     }
 
+    private fun requestGuestHostAction(action: String, identity: String = "", trackSid: String = "", muted: Boolean? = null): JSONObject {
+        val body = JSONObject().put("action", action).put("room_name", guestCommentaryRoomName)
+        if (identity.isNotBlank()) body.put("identity", identity)
+        if (trackSid.isNotBlank()) body.put("track_sid", trackSid)
+        if (muted != null) body.put("muted", muted)
+        val connection = (URL("https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbo-guest-token").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 12000
+            readTimeout = 15000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer " + guestHostAuthorizationKey)
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("apikey", "sb_publishable_QVM0ZrTt7vlq7bNSmQgIrw_m9GqAm2M")
+        }
+        connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        connection.disconnect()
+        val json = JSONObject(response.ifBlank { "{}" })
+        if (code !in 200..299) throw IllegalStateException(json.optString("error", "Guest control request failed (" + code + ")"))
+        return json
+    }
+
+    private fun setGuestMutedFromWindow(muted: Boolean) {
+        PboGuestAudioBridge.setMuted(muted)
+        setGuestPublishedTrackMutedFromWindow("MICROPHONE", muted, "Guest microphone")
+    }
+
+    private fun setGuestCameraMutedFromWindow(cameraOff: Boolean) {
+        setGuestPublishedTrackMutedFromWindow("CAMERA", cameraOff, "Guest camera")
+    }
+
+    private fun setGuestPublishedTrackMutedFromWindow(source: String, muted: Boolean, label: String) {
+        thread(name = "pbo-guest-window-track-control") {
+            try {
+                val result = requestGuestHostAction("list")
+                val guests = result.optJSONArray("participants") ?: JSONArray()
+                val guest = if (guests.length() > 0) guests.getJSONObject(0) else null
+                if (guest == null) throw IllegalStateException("No guest is connected.")
+                val identity = guest.optString("identity")
+                val tracks = guest.optJSONArray("tracks") ?: JSONArray()
+                var trackSid = ""
+                for (index in 0 until tracks.length()) {
+                    val track = tracks.optJSONObject(index) ?: continue
+                    val trackSource = track.optString("source").uppercase()
+                    val trackType = track.optString("type").uppercase()
+                    val matches = if (source == "CAMERA") {
+                        trackSource.contains("CAMERA") || trackType.contains("VIDEO")
+                    } else {
+                        trackSource.contains("MICROPHONE") || trackType.contains("AUDIO")
+                    }
+                    if (matches) {
+                        trackSid = track.optString("sid")
+                        break
+                    }
+                }
+                if (trackSid.isBlank()) throw IllegalStateException("Guest $label track was not found.")
+                requestGuestHostAction("mute", identity, trackSid, muted)
+                runOnUiThread {
+                    guestCommentaryPanel.text = when {
+                        source == "CAMERA" && muted -> "$label turned off."
+                        source == "CAMERA" -> "$label turned on."
+                        muted -> "$label muted."
+                        else -> "$label unmuted."
+                    }
+                }
+            } catch (error: Exception) {
+                if (source == "MICROPHONE") PboGuestAudioBridge.setMuted(false)
+                runOnUiThread {
+                    guestCommentaryPanel.text = "$label control failed: " + (error.message ?: "network error")
+                }
+            }
+        }
+    }
+
+    private fun disconnectGuestFromWindow() {
+        AlertDialog.Builder(this)
+            .setTitle("Disconnect guest?")
+            .setMessage("The guest will be removed. Your PBO Live Studio stream will continue.")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("DISCONNECT") { _, _ ->
+                thread(name = "pbo-guest-window-disconnect") {
+                    try {
+                        val result = requestGuestHostAction("list")
+                        val guests = result.optJSONArray("participants") ?: JSONArray()
+                        if (guests.length() > 0) {
+                            requestGuestHostAction("remove", guests.getJSONObject(0).optString("identity"))
+                        }
+                        PboGuestVideoOverlay.detach(this)
+                        PboGuestAudioBridge.setMuted(false)
+                        runOnUiThread { guestCommentaryPanel.text = "Guest disconnected. Your live stream continues." }
+                    } catch (error: Exception) {
+                        runOnUiThread { guestCommentaryPanel.text = "Disconnect failed: " + (error.message ?: "network error") }
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showGuestCommentaryControls() {
+        if (guestCommentaryRoom == null || guestHostAuthorizationKey.isBlank() || guestCommentaryRoomName.isBlank()) {
+            guestCommentaryPanel.text = "Create and connect a Guest Commentary invite first."
+            return
+        }
+        guestCommentaryPanel.text = "Loading connected guests…"
+        thread(name = "pbo-guest-list") {
+            try {
+                val result = requestGuestHostAction("list")
+                val guests = result.optJSONArray("participants") ?: JSONArray()
+                runOnUiThread {
+                    if (guests.length() == 0) {
+                        guestCommentaryPanel.text = "No guests are connected yet. Share the invite code with a guest."
+                        return@runOnUiThread
+                    }
+                    val labels = Array(guests.length()) { index ->
+                        val guest = guests.getJSONObject(index)
+                        val name = guest.optString("name").ifBlank { guest.optString("identity") }
+                        name + " · " + guest.optString("identity")
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("CONNECTED GUESTS")
+                        .setItems(labels) { _, which -> showGuestParticipantActions(guests.getJSONObject(which)) }
+                        .setNegativeButton("CLOSE", null)
+                        .show()
+                    guestCommentaryPanel.text = "Connected guests: " + guests.length() + ". Tap MANAGE GUESTS to control them."
+                }
+            } catch (error: Exception) {
+                runOnUiThread { guestCommentaryPanel.text = "Could not load guests: " + (error.message ?: "network error") }
+            }
+        }
+    }
+
+    private fun showGuestParticipantActions(guest: JSONObject) {
+        val identity = guest.optString("identity")
+        val name = guest.optString("name").ifBlank { identity }
+        val tracks = guest.optJSONArray("tracks") ?: JSONArray()
+        var microphoneSid = ""
+        var microphoneMuted = false
+        for (index in 0 until tracks.length()) {
+            val track = tracks.optJSONObject(index) ?: continue
+            val source = track.optString("source").uppercase()
+            val type = track.optString("type").uppercase()
+            if (source.contains("MICROPHONE") || type.contains("AUDIO")) {
+                microphoneSid = track.optString("sid")
+                microphoneMuted = track.optBoolean("muted", false)
+                break
+            }
+        }
+        val actions = mutableListOf<String>()
+        if (microphoneSid.isNotBlank()) actions.add(if (microphoneMuted) "Unmute microphone" else "Mute microphone")
+        actions.add("Remove guest from room")
+        AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(actions.toTypedArray()) { _, which ->
+                val selected = actions[which]
+                if (selected == "Remove guest from room") {
+                    AlertDialog.Builder(this)
+                        .setTitle("Remove " + name + "?")
+                        .setMessage("This guest will be disconnected from the commentary room.")
+                        .setNegativeButton("CANCEL", null)
+                        .setPositiveButton("REMOVE") { _, _ -> runGuestHostControl("remove", identity) }
+                        .show()
+                } else {
+                    runGuestHostControl("mute", identity, microphoneSid, selected == "Mute microphone")
+                }
+            }
+            .setNegativeButton("BACK") { _, _ -> showGuestCommentaryControls() }
+            .show()
+    }
+
+    private fun runGuestHostControl(action: String, identity: String, trackSid: String = "", muted: Boolean? = null) {
+        guestCommentaryPanel.text = "Updating guest…"
+        thread(name = "pbo-guest-control") {
+            try {
+                requestGuestHostAction(action, identity, trackSid, muted)
+                runOnUiThread {
+                    guestCommentaryPanel.text = if (action == "remove") "Guest removed from commentary room." else if (muted == true) "Guest microphone muted." else "Guest microphone unmuted."
+                    showGuestCommentaryControls()
+                }
+            } catch (error: Exception) {
+                runOnUiThread { guestCommentaryPanel.text = "Guest control failed: " + (error.message ?: "network error") }
+            }
+        }
+    }
+
+    private fun endGuestCommentary() {
+        val room = guestCommentaryRoom
+        if (room == null) {
+            guestCommentaryPanel.text = "No active Guest Commentary room."
+            return
+        }
+        guestCommentaryPanel.text = "Closing Guest Commentary room…"
+        CoroutineScope(Dispatchers.Main).launch {
+            var closeError: String? = null
+            try {
+                withContext(Dispatchers.IO) { requestGuestHostAction("close") }
+            } catch (error: Exception) {
+                closeError = error.message ?: "network error"
+            }
+            guestCommentaryEventsJob?.cancel()
+            guestCommentaryEventsJob = null
+            guestCommentaryJob?.cancel()
+            guestCommentaryJob = null
+            guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
+            guestAudioSinks.clear()
+            PboGuestAudioBridge.setMuted(false)
+            PboGuestVideoOverlay.detach(this@MainActivity)
+            guestCommentaryRoom = null
+            guestHostAuthorizationKey = ""
+            guestCommentaryRoomName = ""
+            guestCommentaryInviteUrl = ""
+            try { room.disconnect() } catch (_: Exception) {}
+            guestCommentaryPanel.text = if (closeError == null) {
+                "Guest Commentary ended. You can create a new invite."
+            } else {
+                "Disconnected on this phone, but the room could not be closed: $closeError. The invite will expire automatically."
+            }
+        }
+    }
+
+    private fun requestPlayerGuestInvite(playerName: String, playerIndex: Int) {
+        val playerId = playerIds[playerIndex].ifBlank { ensurePlayerId(playerIndex) }
+        val phone = scorePreferences.getString("player_phone_$playerId", "").orEmpty().trim()
+        if (!phone.matches(Regex("(?:\\+91)?[6-9][0-9]{9}"))) {
+            guestCommentaryPanel.text = "Add a valid mobile number for $playerName in EDIT PLAYER NAMES."
+            status.text = guestCommentaryPanel.text
+            return
+        }
+        if (checkSelfPermission(android.Manifest.permission.SEND_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingGuestSmsPlayerName = playerName
+            pendingGuestSmsPlayerIndex = playerIndex
+            requestPermissions(arrayOf(android.Manifest.permission.SEND_SMS), guestSmsPermissionCode)
+            return
+        }
+        createGuestCommentaryInvite(playerName, playerIndex)
+    }
+
+    private fun sendPlayerGuestSms(playerName: String, playerIndex: Int, inviteUrl: String) {
+        val playerId = playerIds[playerIndex].ifBlank { ensurePlayerId(playerIndex) }
+        val phone = scorePreferences.getString("player_phone_$playerId", "").orEmpty().trim()
+        val digits = phone.removePrefix("+91")
+        if (!digits.matches(Regex("[6-9][0-9]{9}"))) {
+            guestCommentaryPanel.text = "Invite not sent: invalid mobile number for $playerName."
+            return
+        }
+        try {
+            val defaultSmsSubscriptionId = SubscriptionManager.getDefaultSmsSubscriptionId()
+            if (defaultSmsSubscriptionId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                throw IllegalStateException("No default SMS SIM is selected. Set your Jio SIM as the default SMS SIM in Android SIM settings.")
+            }
+            val sms = SmsManager.getSmsManagerForSubscriptionId(defaultSmsSubscriptionId)
+            val body = "Punjab BGMI Champions invites $playerName to join live commentary. Open and tap ACCEPT INVITATION: $inviteUrl"
+            val parts = sms.divideMessage(body)
+            if (parts.size > 1) sms.sendMultipartTextMessage(digits, null, parts, null, null)
+            else sms.sendTextMessage(digits, null, body, null, null)
+            guestCommentaryPanel.text = "Invite SMS submitted from this phone's default SIM to $playerName. Delivery is not confirmed by Android."
+            status.text = "Guest invite SMS submitted for $playerName."
+        } catch (error: Exception) {
+            guestCommentaryPanel.text = "SMS failed for $playerName: ${error.message ?: "check SIM, signal and SMS balance"}."
+            status.text = guestCommentaryPanel.text
+        }
+    }
+
+    private fun createGuestCommentaryInvite(playerName: String? = null, playerIndex: Int? = null) {
+        val hostKey = mainScorePreferences.getString("cloud_sync_key", "").orEmpty().trim()
+        if (hostKey.isBlank()) {
+            guestCommentaryPanel.text = "Set up PBO Cloud Sync first. The private Cloud Sync key authorizes the host."
+            return
+        }
+        if (guestCommentaryRoom != null) {
+            val existingInvite = guestCommentaryInviteUrl
+            if (existingInvite.isBlank()) {
+                guestCommentaryPanel.text = "The current guest room has no shareable invite link. End it and create a new invite."
+                return
+            }
+            if (playerIndex != null && !playerName.isNullOrBlank()) {
+                sendPlayerGuestSms(playerName, playerIndex, existingInvite)
+            } else {
+                val shareText = "You are invited to join Punjab BGMI Champions live commentary.\nOpen this link and tap ACCEPT INVITATION: $existingInvite\nNo app installation is needed."
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "PBO Guest Commentary Invite")
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                startActivity(Intent.createChooser(shareIntent, "Share Guest Commentary invite"))
+            }
+            return
+        }
+        guestCommentaryPanel.text = "Creating a private invitation…"
+        thread(name = "pbo-guest-room-create") {
+            var responseCode = 0
+            var responseText = ""
+            try {
+                val connection = (URL("https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbo-guest-token").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 15000
+                    readTimeout = 20000
+                    doOutput = true
+                    setRequestProperty("Authorization", "Bearer $hostKey")
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("apikey", "sb_publishable_QVM0ZrTt7vlq7bNSmQgIrw_m9GqAm2M")
+                }
+                connection.outputStream.use { it.write("{\"action\":\"create\"}".toByteArray(Charsets.UTF_8)) }
+                responseCode = connection.responseCode
+                val source = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+                responseText = source?.bufferedReader()?.use { it.readText() }.orEmpty()
+                connection.disconnect()
+            } catch (error: Exception) {
+                responseText = error.message ?: "Network error"
+            }
+            runOnUiThread {
+                try {
+                    val data = JSONObject(responseText)
+                    val invite = data.optString("guest_code")
+                    val serverUrl = data.optString("server_url")
+                    val token = data.optString("host_token")
+                    val roomName = data.optString("room_name")
+                    if (responseCode !in 200..299 || invite.isBlank() || serverUrl.isBlank() || token.isBlank() || roomName.isBlank()) {
+                        guestCommentaryPanel.text = "Could not create invite: " + data.optString("error", responseText.take(180))
+                        return@runOnUiThread
+                    }
+                    guestHostAuthorizationKey = hostKey
+                    guestCommentaryRoomName = roomName
+                    val room = LiveKit.create(applicationContext)
+                    guestCommentaryJob?.cancel()
+                    guestCommentaryEventsJob?.cancel()
+                    guestCommentaryEventsJob = CoroutineScope(Dispatchers.Main).launch {
+                        room.events.collect { event ->
+                            when (event) {
+                                is RoomEvent.TrackSubscribed -> {
+                                    val remoteVideo = event.track as? RemoteVideoTrack
+                                    if (remoteVideo != null) {
+                                        try {
+                                            PboGuestVideoOverlay.attach(this@MainActivity, room, remoteVideo, ::setGuestMutedFromWindow, ::setGuestCameraMutedFromWindow, ::disconnectGuestFromWindow)
+                                            guestCommentaryPanel.post { guestCommentaryPanel.text = "Guest video connected. INVITE CODE: $invite" }
+                                        } catch (error: Exception) {
+                                            guestCommentaryPanel.post { guestCommentaryPanel.text = "Guest video received, but overlay could not start: ${error.message ?: "overlay error"}" }
+                                        }
+                                    }
+                                    val remoteAudio = event.track as? RemoteAudioTrack
+                                    if (remoteAudio != null) {
+                                        val sink = object : AudioTrackSink {
+                                            override fun onData(audioData: ByteBuffer, bitsPerSample: Int, sampleRate: Int, numberOfChannels: Int, numberOfFrames: Int, absoluteCaptureTimestampMs: Long) {
+                                                PboGuestAudioBridge.submitPcm16(audioData, bitsPerSample, sampleRate, numberOfChannels, numberOfFrames)
+                                            }
+                                        }
+                                        remoteAudio.setVolume(0.0)
+                                        remoteAudio.addSink(sink)
+                                        val key = remoteAudio.sid ?: remoteAudio.hashCode().toString()
+                                        guestAudioSinks.put(key, remoteAudio to sink)?.let { (oldTrack, oldSink) -> oldTrack.removeSink(oldSink) }
+                                        guestCommentaryPanel.post { guestCommentaryPanel.text = "Guest audio connected. INVITE CODE: $invite" }
+                                    }
+                                }
+                                is RoomEvent.TrackUnsubscribed -> {
+                                    val remoteVideo = event.track as? RemoteVideoTrack
+                                    if (remoteVideo != null) PboGuestVideoOverlay.detach(this@MainActivity, remoteVideo)
+                                    val remoteAudio = event.track as? RemoteAudioTrack
+                                    if (remoteAudio != null) {
+                                        val key = remoteAudio.sid ?: remoteAudio.hashCode().toString()
+                                        guestAudioSinks.remove(key)?.let { (track, sink) -> track.removeSink(sink) }
+                                    }
+                                }
+                                is RoomEvent.Disconnected -> {
+                                    guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
+                                    guestAudioSinks.clear()
+                                    PboGuestVideoOverlay.detach(this@MainActivity)
+                                    if (guestCommentaryRoom === room) {
+                                        guestCommentaryRoom = null
+                                        guestCommentaryJob = null
+                                        guestHostAuthorizationKey = ""
+                                        guestCommentaryRoomName = ""
+                                        guestCommentaryInviteUrl = ""
+                                        guestCommentaryPanel.post {
+                                            guestCommentaryPanel.text = "Guest Commentary disconnected. Create a new invite to reconnect."
+                                        }
+                                    }
+                                }
+                                else -> Unit
+                            }
+                        }
+                    }
+                    guestCommentaryJob = CoroutineScope(Dispatchers.Main).launch {
+                        try {
+                            room.connect(serverUrl, token)
+                            guestCommentaryRoom = room
+                            val guestPage = "https://pubggold970-cyber.github.io/punjab-bgmi-champions/guest-commentary.html"
+                            val inviteUrl = Uri.parse(guestPage).buildUpon().appendQueryParameter("code", invite).build().toString()
+                            guestCommentaryInviteUrl = inviteUrl
+                            guestCommentaryPanel.text = "GUEST INVITATION READY\n$inviteUrl\nRoom valid for up to 4 hours."
+                            if (playerIndex != null && !playerName.isNullOrBlank()) {
+                                sendPlayerGuestSms(playerName, playerIndex, inviteUrl)
+                            } else {
+                                val shareText = "You are invited to join Punjab BGMI Champions live commentary.\nOpen this link and tap ACCEPT INVITATION: $inviteUrl\nNo app installation is needed."
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "PBO Guest Commentary Invite")
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                }
+                                startActivity(Intent.createChooser(shareIntent, "Share Guest Commentary invite"))
+                            }
+                        } catch (error: Exception) {
+                            guestCommentaryEventsJob?.cancel()
+                            guestAudioSinks.values.forEach { (track, sink) -> track.removeSink(sink) }
+                            guestAudioSinks.clear()
+                            PboGuestVideoOverlay.detach(this@MainActivity)
+                            guestHostAuthorizationKey = ""
+                            guestCommentaryRoomName = ""
+                            guestCommentaryPanel.text = "Invite created, but host connection failed: ${error.message ?: "connection error"}. Do not share this code yet."
+                            try { room.disconnect() } catch (_: Exception) {}
+                        }
+                    }
+                } catch (error: Exception) {
+                    guestCommentaryPanel.text = "Guest invite response could not be read: ${error.message ?: "invalid response"}"
+                }
+            }
+        }
+    }
+
     private fun startYouTubeLive() {
         val server = youtubeServerInput.text.toString().trim().trimEnd('/')
         val key = youtubeKeyInput.text.toString().trim()
@@ -465,7 +943,20 @@ class MainActivity : Activity() {
     @Deprecated("Legacy permission callback")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == faceCameraPermissionCode) {
+        if (requestCode == guestSmsPermissionCode) {
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED && pendingGuestSmsPlayerIndex in 0 until 64) {
+                val name = pendingGuestSmsPlayerName
+                val index = pendingGuestSmsPlayerIndex
+                pendingGuestSmsPlayerName = ""
+                pendingGuestSmsPlayerIndex = -1
+                createGuestCommentaryInvite(name, index)
+            } else {
+                pendingGuestSmsPlayerName = ""
+                pendingGuestSmsPlayerIndex = -1
+                status.text = "SMS permission denied. PBO could not send the guest invite."
+                if (::guestCommentaryPanel.isInitialized) guestCommentaryPanel.text = status.text
+            }
+        } else if (requestCode == faceCameraPermissionCode) {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 startFloatingOverlay()
             } else {
@@ -1495,10 +1986,21 @@ class MainActivity : Activity() {
                 setText(playerNames[teamIndex * 4 + slot])
             }
         }
+        val phoneFields = (0 until fieldCount).map { slot ->
+            val playerIndex = teamIndex * 4 + slot
+            val playerId = playerIds[playerIndex]
+            EditText(this).apply {
+                hint = "Player ${slot + 1} mobile number (10 digits)"
+                setSingleLine(true)
+                inputType = 3
+                setText(if (playerId.isBlank()) "" else scorePreferences.getString("player_phone_$playerId", "").orEmpty())
+            }
+        }
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 8, 24, 0)
             fields.forEach { addView(it) }
+            phoneFields.forEach { addView(it) }
         }
         AlertDialog.Builder(this)
             .setTitle("${teamNames[teamIndex]} · Player Names")
@@ -1515,6 +2017,12 @@ class MainActivity : Activity() {
                     val name = field.text.toString().trim()
                     playerNames[index] = name
                     val id = if (name.isNotBlank()) ensurePlayerId(index) else playerIds[index]
+                    val phone = phoneFields[slot].text.toString().trim().replace(" ", "").replace("-", "")
+                    if (phone.isNotBlank() && !phone.matches(Regex("(?:\\+91)?[6-9][0-9]{9}"))) {
+                        status.text = "Status: Enter a valid Indian mobile number for Player ${slot + 1}."
+                        return@setPositiveButton
+                    }
+                    if (id.isNotBlank()) editor.putString("player_phone_$id", phone)
                     editor.putString("player_name_$index", name)
                         .putString("player_id_$index", id)
                         .putInt("player_kills_$index", playerKills[index])
@@ -1588,12 +2096,13 @@ class MainActivity : Activity() {
         if (!::scoreBoard.isInitialized) return
         if (activeTeamCount == 0) {
             scoreBoard.text = "No teams added yet."
-            liveTeamPlayersPanel.text = "No team players added yet."
+            liveTeamPlayersPanel.removeAllViews()
+            liveTeamPlayersPanel.addView(label("No team players added yet.", 13f))
             totalPlayerKillsPanel.text = "No player statistics yet."
             return
         }
 
-        // Main leaderboard shows team points only. Player kill details stay in separate panels.
+        // Keep the existing YouTube-facing team leaderboard unchanged.
         scoreBoard.text = (0 until activeTeamCount)
             .sortedWith(compareByDescending<Int> { teamPoints[it] }.thenByDescending { teamTotalKills(it) }.thenBy { it })
             .mapIndexed { rank, index ->
@@ -1601,22 +2110,48 @@ class MainActivity : Activity() {
             }
             .joinToString("\n")
 
-        // Screenshot-style team roster: each registered player with kills in this live match.
-        val teamRows = (0 until activeTeamCount).flatMap { team ->
+        // Existing team/player panel: show current-match kills and tournament total.
+        // A team elimination dims its header and every player row; Invite remains available.
+        liveTeamPlayersPanel.removeAllViews()
+        var visiblePlayers = 0
+        for (team in 0 until activeTeamCount) {
             val players = (0 until playerCounts[team]).mapNotNull { slot ->
                 val playerIndex = team * 4 + slot
-                playerNames[playerIndex].takeIf { it.isNotBlank() }?.let { name ->
-                    "   $name     ${playerMatchKills[playerIndex]} kills"
-                }
+                playerNames[playerIndex].takeIf { it.isNotBlank() }?.let { playerIndex to it }
             }
-            if (players.isEmpty()) emptyList()
-            else listOf("${teamNames[team]}") + players
+            if (players.isEmpty()) continue
+            val eliminated = team in eliminationOrder
+            val dimColor = 0xFF777777.toInt()
+            liveTeamPlayersPanel.addView(TextView(this).apply {
+                text = if (eliminated) "${teamNames[team]} · ELIMINATED" else teamNames[team]
+                textSize = 13f
+                setTextColor(if (eliminated) dimColor else 0xFFF3C45B.toInt())
+                setPadding(0, 8, 0, 4)
+            })
+            for ((playerIndex, playerName) in players) {
+                visiblePlayers++
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, 2, 0, 2)
+                }
+                row.addView(TextView(this).apply {
+                    text = "$playerName   ${playerMatchKills[playerIndex]} (${playerKills[playerIndex]})"
+                    textSize = 12f
+                    setTextColor(if (eliminated) dimColor else 0xFFFFFFFF.toInt())
+                    setPadding(0, 4, 4, 4)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { requestPlayerGuestInvite(playerName, playerIndex) }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                liveTeamPlayersPanel.addView(row)
+            }
         }
-        liveTeamPlayersPanel.text = if (teamRows.isEmpty()) {
-            "No players added yet. Add players to each team."
-        } else teamRows.joinToString("\n")
+        if (visiblePlayers == 0) {
+            liveTeamPlayersPanel.addView(label("No players added yet. Add players to each team.", 13f))
+        }
 
-        // Separate all-player total kill list, ranked by tournament kills across matches.
+        // Keep the existing all-player tournament kill ranking panel unchanged.
         val totalRows = (0 until activeTeamCount).flatMap { team ->
             (0 until playerCounts[team]).mapNotNull { slot ->
                 val playerIndex = team * 4 + slot
@@ -1633,14 +2168,22 @@ class MainActivity : Activity() {
         }.joinToString("\n")
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     override fun onStart() {
         super.onStart()
-        val filter = IntentFilter(CaptureService.ACTION_OCR_TEXT)
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(ocrReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(ocrReceiver, filter)
+        val filter = IntentFilter(CaptureService.ACTION_OCR_TEXT).apply {
+            addAction(FaceCameraOverlayService.ACTION_CREATE_GUEST_INVITE)
+            addAction(LiveOverlayService.ACTION_GUEST_INVITE_PLAYER)
+        }
+        if (!pboReceiverRegistered) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(ocrReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(ocrReceiver, filter)
+            }
+            pboReceiverRegistered = true
         }
     }
 
@@ -1651,10 +2194,13 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        try {
-            unregisterReceiver(ocrReceiver)
-        } catch (_: IllegalArgumentException) {
-            // Receiver was not registered.
+        if (pboReceiverRegistered) {
+            try {
+                unregisterReceiver(ocrReceiver)
+            } catch (_: IllegalArgumentException) {
+                // Receiver was already unregistered.
+            }
+            pboReceiverRegistered = false
         }
         super.onDestroy()
     }

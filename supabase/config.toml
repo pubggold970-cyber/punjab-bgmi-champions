@@ -1,0 +1,4 @@
+[functions.pbo-guest-token]
+# This endpoint authenticates hosts with the PBO sync key and guests with
+# one-time invitation codes inside the function. It does not use Supabase JWTs.
+verify_jwt = false

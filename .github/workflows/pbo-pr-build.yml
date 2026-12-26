@@ -1,0 +1,51 @@
+name: PBO Android Pull Request Build
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'android-ai-scanner/**'
+      - 'supabase/functions/pbo-guest-token/**'
+      - 'guest-commentary.html'
+      - '.github/workflows/pbo-pr-build.yml'
+      - '.github/workflows/android-scanner.yml'
+      - '.github/workflows/pbo-release-candidate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  edge-function-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check guest token Edge Function
+        run: deno check supabase/functions/pbo-guest-token/index.ts
+
+  android-debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+      - name: Compile debug APK (no signing or release)
+        run: gradle -p android-ai-scanner clean :app:assembleDebug --no-build-cache
+      - name: Upload guest commentary test APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: PBO-Guest-Commentary-Debug-Test
+          path: android-ai-scanner/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3

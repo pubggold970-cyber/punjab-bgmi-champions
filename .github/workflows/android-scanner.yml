@@ -1,16 +1,14 @@
-name: Build PBO Live Studio v0.5.7 (Stable Signing)
+name: Build PBO Live Studio v0.5.8 (Stable Signing)
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'android-ai-scanner/**'
-      - '.github/workflows/android-scanner.yml'
 
 permissions:
   contents: write
 
 jobs:
   build:
+    # Never publish the stable v0.5.8 release from feature branches.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,19 +44,19 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle -p android-ai-scanner :app:assembleRelease
       - name: Rename APK
-        run: cp android-ai-scanner/app/build/outputs/apk/release/app-release.apk PBO-Live-Studio-v0.5.7.apk
+        run: cp android-ai-scanner/app/build/outputs/apk/release/app-release.apk PBO-Live-Studio-v0.5.8.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PBO-Live-Studio-v0.5.7
-          path: PBO-Live-Studio-v0.5.7.apk
+          name: PBO-Live-Studio-v0.5.8
+          path: PBO-Live-Studio-v0.5.8.apk
           if-no-files-found: error
       - name: Publish APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: pbo-stable-v0.5.7
-          name: PBO Live Studio v0.5.7 (Stable Signing)
-          files: PBO-Live-Studio-v0.5.7.apk
+          tag_name: pbo-stable-v0.5.8
+          name: PBO Live Studio v0.5.8 (Stable Signing)
+          files: PBO-Live-Studio-v0.5.8.apk
           make_latest: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

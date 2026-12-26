@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>PBO Guest Commentary</title>
+<title>PBO Guest Commentary Invitation</title>
 <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js"></script>
 <style>
 :root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#071321;color:#f5f7fb}
@@ -13,71 +13,87 @@ h1{font-size:23px;margin:0 0 5px;color:#f3c45b}p{color:#b8c7d8;line-height:1.45;
 label{display:block;font-size:13px;color:#c7d4e1;margin:14px 0 6px}
 input{width:100%;padding:14px;border-radius:10px;border:1px solid #405a73;background:#081725;color:#fff;font-size:16px}
 button{border:0;border-radius:10px;padding:13px 15px;font-weight:700;font-size:15px;background:#f3c45b;color:#142234}
-button:disabled{opacity:.45} .wide{width:100%;margin-top:18px}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}
-.actions button{flex:1;min-width:110px;background:#24435f;color:#fff}
+button:disabled{opacity:.45}.wide{width:100%;margin-top:18px}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}
+.actions button{flex:1;min-width:100px;background:#24435f;color:#fff}
 video{width:100%;aspect-ratio:16/9;object-fit:cover;background:#02070c;border-radius:12px;margin-top:18px}
 #live{display:none}#status{font-size:13px;min-height:20px;margin-top:14px;color:#a9d6bd}.small{font-size:12px;color:#8ea5ba;margin-top:14px}
+#declined{display:none;color:#f3c45b}#inviteCode{display:none}
 </style>
 </head>
 <body>
 <main>
 <h1>PBO Guest Commentary</h1>
-<p>Join Punjab BGMI Champions live commentary from your phone. Allow microphone and camera when asked.</p>
-<section id="join">
+<p id="intro">You have been invited to join Punjab BGMI Champions live commentary.</p>
+<section id="invitation">
 <label for="guestName">Your name</label><input id="guestName" maxlength="32" autocomplete="name" placeholder="Commentator name">
-<label for="inviteCode">12-character invitation code</label><input id="inviteCode" maxlength="12" autocapitalize="characters" autocomplete="one-time-code" placeholder="Enter code">
-<button class="wide" id="joinBtn">JOIN LIVE COMMENTARY</button>
+<input id="inviteCode" aria-hidden="true">
+<div class="actions">
+<button id="acceptBtn" style="flex:2">ACCEPT INVITATION</button>
+<button id="declineBtn">DECLINE</button>
+</div>
 </section>
+<section id="declined"><p>You declined this invitation. You can close this page.</p></section>
 <section id="live">
 <video id="preview" autoplay playsinline muted></video>
 <div class="actions">
 <button id="micBtn">MIC ON</button><button id="camBtn">CAMERA ON</button><button id="leaveBtn">LEAVE</button>
 </div>
+<p class="small">Keep this page open while you are speaking. The host can mute or disconnect you.</p>
 </section>
-<div id="status" role="status">Waiting for invitation code.</div>
-<div class="small">Use a stable internet connection. Keep this page open while you are speaking.</div>
+<div id="status" role="status">Invitation ready. Accept to join the live session.</div>
+<div class="small">No PBO app installation is needed. Join from this browser.</div>
 </main>
 <script>
 (() => {
- const endpoint = "https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbo-guest-token";
- const $ = (id) => document.getElementById(id);
- let room = null, micOn = true, camOn = true;
- const status = (message) => $("status").textContent = message;
- $("joinBtn").addEventListener("click", async () => {
-   const code = $("inviteCode").value.trim().toUpperCase();
-   const name = $("guestName").value.trim() || "Guest";
-   if (!/^[A-HJ-NP-Z2-9]{12}$/.test(code)) { status("Enter the 12-character invitation code."); return; }
-   if (!window.LivekitClient) { status("LiveKit connection library did not load. Refresh and try again."); return; }
-   $("joinBtn").disabled = true; status("Checking invitation…");
-   try {
-     const response = await fetch(endpoint, {method:"POST",headers:{"Content-Type":"application/json","apikey":"sb_publishable_QVM0ZrTt7vlq7bNSmQgIrw_m9GqAm2M"},body:JSON.stringify({action:"join",code,name})});
-     const data = await response.json();
-     if (!response.ok || !data.token) throw new Error(data.error || "Could not join the room.");
-     room = new LivekitClient.Room({adaptiveStream:true,dynacast:true});
-     room.on(LivekitClient.RoomEvent.Disconnected, () => { $("live").style.display="none"; $("join").style.display="block"; status("Disconnected from commentary."); $("joinBtn").disabled=false; });
+ const endpoint="https://bvsyqlbyttkadfvbfgbf.supabase.co/functions/v1/pbo-guest-token";
+ const $=id=>document.getElementById(id);
+ const code=new URLSearchParams(location.search).get("code")||"";
+ let room=null,micOn=true,camOn=true;
+ const status=message=>$("status").textContent=message;
+ if(!/^[A-HJ-NP-Z2-9]{12}$/i.test(code)){
+   $("invitation").style.display="none";
+   status("This invitation link is missing or invalid. Ask the host to send a new invitation.");
+   $("acceptBtn").disabled=true;
+ }
+ $("declineBtn").addEventListener("click",()=>{
+   $("invitation").style.display="none";$("declined").style.display="block";
+   status("Invitation declined.");
+ });
+ $("acceptBtn").addEventListener("click",async()=>{
+   if(!/^[A-HJ-NP-Z2-9]{12}$/i.test(code))return;
+   if(!window.LivekitClient){status("Connection service did not load. Refresh and try again.");return;}
+   $("acceptBtn").disabled=true;$("declineBtn").disabled=true;status("Accepting invitation and checking the live room…");
+   try{
+     const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json","apikey":"sb_publishable_QVM0ZrTt7vlq7bNSmQgIrw_m9GqAm2M"},body:JSON.stringify({action:"join",code:code.toUpperCase(),name:$("guestName").value.trim()||"Guest"})});
+     const data=await response.json();
+     if(!response.ok||!data.token)throw new Error(data.error||"The host is not live or this invitation is unavailable.");
+     room=new LivekitClient.Room({adaptiveStream:true,dynacast:true});
+     room.on(LivekitClient.RoomEvent.Disconnected,()=>{
+       $("live").style.display="none";$("invitation").style.display="block";
+       $("acceptBtn").disabled=false;$("declineBtn").disabled=false;status("Disconnected from the host session.");
+     });
      await room.connect(data.server_url,data.token);
      await room.localParticipant.setMicrophoneEnabled(true);
      await room.localParticipant.setCameraEnabled(true);
-     const videoPub = [...room.localParticipant.videoTrackPublications.values()].find(p => p.track);
-     if (videoPub?.track) videoPub.track.attach($("preview"));
-     $("join").style.display="none"; $("live").style.display="block";
-     status("Connected. Your microphone and camera are live.");
-   } catch (error) {
-     if (room) { try { await room.disconnect(); } catch (_) {} room=null; }
-     status(error.message || "Connection failed."); $("joinBtn").disabled=false;
+     const videoPub=[...room.localParticipant.videoTrackPublications.values()].find(p=>p.track);
+     if(videoPub?.track)videoPub.track.attach($("preview"));
+     $("invitation").style.display="none";$("live").style.display="block";
+     status("Accepted. You are connected to the host's live commentary.");
+   }catch(error){
+     if(room){try{await room.disconnect();}catch(_){}room=null;}
+     status(error.message||"Could not join. The host may have ended the session.");
+     $("acceptBtn").disabled=false;$("declineBtn").disabled=false;
    }
  });
- $("micBtn").addEventListener("click", async () => {
-   if (!room) return; micOn=!micOn; await room.localParticipant.setMicrophoneEnabled(micOn);
-   $("micBtn").textContent=micOn?"MIC ON":"MIC MUTED";
+ $("micBtn").addEventListener("click",async()=>{
+   if(!room)return;micOn=!micOn;await room.localParticipant.setMicrophoneEnabled(micOn);$("micBtn").textContent=micOn?"MIC ON":"MIC MUTED";
  });
- $("camBtn").addEventListener("click", async () => {
-   if (!room) return; camOn=!camOn; await room.localParticipant.setCameraEnabled(camOn);
-   $("camBtn").textContent=camOn?"CAMERA ON":"CAMERA OFF";
+ $("camBtn").addEventListener("click",async()=>{
+   if(!room)return;camOn=!camOn;await room.localParticipant.setCameraEnabled(camOn);$("camBtn").textContent=camOn?"CAMERA ON":"CAMERA OFF";
  });
- $("leaveBtn").addEventListener("click", async () => {
-   if (room) await room.disconnect(); room=null; $("live").style.display="none"; $("join").style.display="block";
-   $("joinBtn").disabled=false; status("You left the commentary room.");
+ $("leaveBtn").addEventListener("click",async()=>{
+   if(room)await room.disconnect();room=null;$("live").style.display="none";$("invitation").style.display="block";
+   $("acceptBtn").disabled=false;$("declineBtn").disabled=false;status("You left the commentary room.");
  });
 })();
 </script>

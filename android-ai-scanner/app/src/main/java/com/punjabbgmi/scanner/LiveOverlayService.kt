@@ -9,14 +9,22 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 class LiveOverlayService : Service() {
     private lateinit var wm: WindowManager
     private var root: FrameLayout? = null
+    private var controlWindow: LinearLayout? = null
+    private var controlList: LinearLayout? = null
+    private var controlScroll: ScrollView? = null
+    private var controlExpanded = false
+    private var controlSignature = ""
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -50,6 +58,7 @@ class LiveOverlayService : Service() {
             )
             wm.addView(root, params)
         }
+        ensureControlWindow()
         handler.removeCallbacks(tick)
         handler.post(tick)
         return START_STICKY
@@ -107,6 +116,7 @@ class LiveOverlayService : Service() {
                 rate
             )
         }
+        updateControlPlayers(teams)
         val ranked = teams.sortedWith(compareByDescending<TeamRow> { it.points }.thenByDescending { it.kills }.thenBy { it.index })
         val survivors = ranked.filterNot { it.index in eliminated }
 
@@ -201,6 +211,115 @@ class LiveOverlayService : Service() {
         })
     }
 
+
+    // Touch controls are a separate secure overlay: they stay available over BGMI,
+    // but FLAG_SECURE keeps this control window out of the MediaProjection broadcast.
+    private fun ensureControlWindow() {
+        if (controlWindow != null) return
+        val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            setBackgroundColor(0xEE071A38.toInt())
+        }
+        val toggle = Button(this).apply {
+            text = "PBO"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0xFF174B86.toInt())
+            setOnClickListener {
+                controlExpanded = !controlExpanded
+                controlScroll?.visibility = if (controlExpanded) View.VISIBLE else View.GONE
+                updateControlWindowSize()
+            }
+        }
+        container.addView(toggle, LinearLayout.LayoutParams(dp(52), dp(42)))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        controlList = list
+        controlScroll = ScrollView(this).apply {
+            addView(list)
+            visibility = View.GONE
+        }
+        container.addView(controlScroll, LinearLayout.LayoutParams(dp(205), dp(300)))
+        controlWindow = container
+        val params = WindowManager.LayoutParams(
+            dp(62), WindowManager.LayoutParams.WRAP_CONTENT, type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_SECURE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            x = dp(5)
+        }
+        try { wm.addView(container, params) } catch (_: Exception) { controlWindow = null }
+    }
+
+    private fun updateControlWindowSize() {
+        val view = controlWindow ?: return
+        val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
+        val params = WindowManager.LayoutParams(
+            if (controlExpanded) dp(220) else dp(62),
+            WindowManager.LayoutParams.WRAP_CONTENT, type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_SECURE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            x = dp(5)
+        }
+        try { wm.updateViewLayout(view, params) } catch (_: Exception) {}
+    }
+
+    private fun updateControlPlayers(teams: List<TeamRow>) {
+        val list = controlList ?: return
+        val signature = teams.joinToString("|") { team ->
+            team.name + ":" + team.players.joinToString(",") { it.first }
+        }
+        if (signature == controlSignature) return
+        controlSignature = signature
+        list.removeAllViews()
+        list.addView(label("SELECT PLAYER · INVITE", 10f, 0xFFFFD447.toInt(), true))
+        teams.forEach { team ->
+            if (team.players.isEmpty()) return@forEach
+            list.addView(label(team.name, 10f, 0xFFFFD447.toInt(), true))
+            team.players.forEachIndexed { slot, (playerName, _) ->
+                val player = TextView(this).apply {
+                    text = "›  $playerName"
+                    textSize = 12f
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(5), dp(7), dp(5), dp(7))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        val invite = Intent(ACTION_GUEST_INVITE_PLAYER).apply {
+                            setPackage(packageName)
+                            putExtra(EXTRA_GUEST_PLAYER_NAME, playerName)
+                            putExtra(EXTRA_GUEST_PLAYER_INDEX, team.index * 4 + slot)
+                        }
+                        sendBroadcast(invite)
+                        controlExpanded = false
+                        controlScroll?.visibility = View.GONE
+                        updateControlWindowSize()
+                    }
+                }
+                list.addView(player)
+            }
+        }
+        if (teams.none { it.players.isNotEmpty() }) {
+            list.addView(label("No players added", 11f, Color.WHITE))
+        }
+    }
+
+    companion object {
+        const val ACTION_GUEST_INVITE_PLAYER = "com.punjabbgmi.scanner.ACTION_GUEST_INVITE_PLAYER"
+        const val EXTRA_GUEST_PLAYER_NAME = "guest_player_name"
+        const val EXTRA_GUEST_PLAYER_INDEX = "guest_player_index"
+    }
+
     private fun playerKillsLabel(players: List<Pair<String, Int>>): String =
         players.joinToString("\n") { (name, kills) -> "${name.take(10)}    ${kills}" }
 
@@ -228,6 +347,10 @@ class LiveOverlayService : Service() {
         handler.removeCallbacks(tick)
         root?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         root = null
+        controlWindow?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        controlWindow = null
+        controlList = null
+        controlScroll = null
         super.onDestroy()
     }
 
