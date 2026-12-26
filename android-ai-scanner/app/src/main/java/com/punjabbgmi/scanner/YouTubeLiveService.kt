@@ -240,3 +240,5 @@ class YouTubeLiveService : Service(), ConnectChecker {
     override fun onAuthError() { update("YouTube rejected the stream key. Check the key.") }
     override fun onAuthSuccess() { update("YouTube stream key accepted") }
 }
+
+// CI rerun marker: privacy-on immediately submits the preallocated black encoder frame.
