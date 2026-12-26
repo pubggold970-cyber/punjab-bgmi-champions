@@ -216,6 +216,10 @@ class MainActivity : Activity() {
             text = "VIEW PLAYER STATISTICS"
             setOnClickListener { showPlayerStatistics() }
         }
+        val roomAccess = Button(this).apply {
+            text = "ROOM PLAYER WHITELIST · ACCESS APPROVAL"
+            setOnClickListener { showRoomAccessApproval() }
+        }
         val undoPoint = Button(this).apply {
             text = "UNDO LAST POINT"
             setOnClickListener { undoLastPoint() }
@@ -323,6 +327,7 @@ class MainActivity : Activity() {
         layout.addView(editPlayers)
         layout.addView(removePlayer)
         layout.addView(playerStats)
+        layout.addView(roomAccess)
         layout.addView(undoPoint)
         layout.addView(matchStatus)
         layout.addView(nextMatch)
@@ -372,6 +377,38 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun showRoomAccessApproval() {
+        val registered = playerNames.indices.filter { playerNames[it].isNotBlank() }
+        if (registered.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("ROOM PLAYER APPROVAL")
+                .setMessage("Add registered player names first. Then return here to manage room access.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        val states = listOf("NOT INVITED", "INVITE SENT", "APPROVED", "IN ROOM", "REJECTED", "REMOVED")
+        val rows = registered.map { index ->
+            val teamIndex = index / 4
+            val playerId = playerIds[index].ifBlank { "slot_$index" }
+            val state = scorePreferences.getString("room_access_$playerId", "NOT INVITED") ?: "NOT INVITED"
+            "Team: ${teamNames[teamIndex]}\n${playerNames[index]}  ·  ${state}"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("ROOM PLAYER WHITELIST · HOST ONLY")
+            .setMessage("Tap a registered player to change their approval state. This list is stored on this phone and is separate from kills and points.\n\nBGMI room-password access is not blocked by PBO; use BGMI host controls to remove an unauthorized player where available.")
+            .setItems(rows) { _, which ->
+                val index = registered[which]
+                val playerId = playerIds[index].ifBlank { "slot_$index" }
+                val current = scorePreferences.getString("room_access_$playerId", "NOT INVITED") ?: "NOT INVITED"
+                val next = states[(states.indexOf(current).coerceAtLeast(0) + 1) % states.size]
+                scorePreferences.edit().putString("room_access_$playerId", next).apply()
+                showRoomAccessApproval()
+            }
+            .setPositiveButton("CLOSE", null)
+            .show()
+    }
 
     private fun loadActiveDataState() {
         activeTeamCount = scorePreferences.getInt("active_team_count", 0).coerceIn(0, 16)
