@@ -14,6 +14,11 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
 import android.media.ImageReader
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioAttributes
+import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -47,12 +52,21 @@ class CaptureService : Service() {
     private val frameThread = HandlerThread("PBO-frame-fanout").apply { start() }
     private val frameHandler = Handler(frameThread.looper)
     @Volatile private var liveFrameListener: ((IntArray) -> Unit)? = null
+    @Volatile private var gameAudioListener: ((ByteArray) -> Unit)? = null
+    @Volatile private var gameAudioRunning = false
+    private var playbackAudioRecord: AudioRecord? = null
+    private var playbackAudioThread: Thread? = null
     private val localBinder = LocalBinder()
     private val failClosedLiveFrame = IntArray(LIVE_WIDTH * LIVE_HEIGHT) { android.graphics.Color.BLACK }
 
     inner class LocalBinder : Binder() {
         fun isCapturing(): Boolean = projection != null && display != null
         fun setLiveFrameListener(listener: ((IntArray) -> Unit)?) { liveFrameListener = listener }
+        fun setGameAudioListener(listener: ((ByteArray) -> Unit)?) {
+            gameAudioListener = listener
+            if (listener == null) stopGameAudioCapture() else startGameAudioCapture()
+        }
+        fun isGameAudioCaptureRunning(): Boolean = gameAudioRunning
     }
     private val recognizer =
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -86,6 +100,8 @@ class CaptureService : Service() {
                 // the last visible game frame with black before capture shuts down.
                 try { liveFrameListener?.invoke(failClosedLiveFrame) } catch (_: Exception) {}
                 liveFrameListener = null
+                gameAudioListener = null
+                stopGameAudioCapture()
                 stopSelf()
             }
         }, mainHandler)
@@ -141,6 +157,78 @@ class CaptureService : Service() {
         updateNotification("Screen capture active · adaptive on-device OCR ready")
         if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) startService(Intent(this, LiveOverlayService::class.java))
         return START_NOT_STICKY
+    }
+
+    /**
+     * Captures playback audio through the SAME MediaProjection used by the OCR
+     * VirtualDisplay. Android only supplies audio for apps that permit playback
+     * capture; failure is non-fatal so host mic and guest audio keep working.
+     */
+    private fun startGameAudioCapture() {
+        if (Build.VERSION.SDK_INT < 29 || gameAudioRunning || projection == null) return
+        try {
+            val config = AudioPlaybackCaptureConfiguration.Builder(projection!!)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .build()
+            val format = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(GAME_AUDIO_SAMPLE_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                .build()
+            val minimum = AudioRecord.getMinBufferSize(
+                GAME_AUDIO_SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_STEREO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minimum <= 0) throw IllegalStateException("Android returned invalid playback audio buffer size")
+            val record = AudioRecord.Builder()
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(maxOf(minimum * 2, GAME_AUDIO_BUFFER_BYTES))
+                .setAudioPlaybackCaptureConfig(config)
+                .build()
+            if (record.state != AudioRecord.STATE_INITIALIZED) {
+                record.release()
+                throw IllegalStateException("Android could not initialize BGMI playback capture")
+            }
+            playbackAudioRecord = record
+            record.startRecording()
+            gameAudioRunning = true
+            playbackAudioThread = Thread({
+                val buffer = ByteArray(GAME_AUDIO_BUFFER_BYTES)
+                while (gameAudioRunning && !Thread.currentThread().isInterrupted) {
+                    val count = try { record.read(buffer, 0, buffer.size) } catch (_: Exception) { -1 }
+                    if (count > 0) {
+                        val packet = buffer.copyOf(count - (count % 4))
+                        if (packet.isNotEmpty()) {
+                            try { gameAudioListener?.invoke(packet) } catch (error: Exception) {
+                                Log.w(TAG, "BGMI playback audio delivery failed", error)
+                            }
+                        }
+                    } else if (count < 0) {
+                        Log.w(TAG, "BGMI playback capture read failed: $count")
+                        break
+                    }
+                }
+                gameAudioRunning = false
+            }, "PBO-game-playback-audio").apply { start() }
+            Log.i(TAG, "Android playback audio capture started at $GAME_AUDIO_SAMPLE_RATE Hz")
+        } catch (error: Exception) {
+            gameAudioRunning = false
+            playbackAudioRecord?.release()
+            playbackAudioRecord = null
+            Log.w(TAG, "BGMI playback audio capture unavailable; mic and guest audio remain active", error)
+        }
+    }
+
+    private fun stopGameAudioCapture() {
+        gameAudioRunning = false
+        val record = playbackAudioRecord
+        playbackAudioRecord = null
+        try { if (record?.recordingState == AudioRecord.RECORDSTATE_RECORDING) record.stop() } catch (_: Exception) {}
+        try { record?.release() } catch (_: Exception) {}
+        playbackAudioThread?.interrupt()
+        playbackAudioThread = null
     }
 
     private fun imageToBitmap(frame: Image): Bitmap {
@@ -312,6 +400,8 @@ class CaptureService : Service() {
         }
 
     override fun onDestroy() {
+        stopGameAudioCapture()
+        gameAudioListener = null
         stopService(Intent(this, LiveOverlayService::class.java))
         try { liveFrameListener?.invoke(failClosedLiveFrame) } catch (_: Exception) {}
         liveFrameListener = null
@@ -338,6 +428,8 @@ class CaptureService : Service() {
         const val LIVE_WIDTH = 854
         const val LIVE_HEIGHT = 480
         private const val LIVE_FRAME_INTERVAL_MS = 66L
+        private const val GAME_AUDIO_SAMPLE_RATE = 48000
+        private const val GAME_AUDIO_BUFFER_BYTES = 8192
         private const val ENHANCED_RETRY_INTERVAL_MS = 2500L
         private const val MAX_OCR_CHARS = 1200
         private const val TAG = "PunjabBGMI-OCR"
