@@ -69,9 +69,10 @@ object PboUpdateChecker {
                 }
                 if (apkUrl.isBlank()) return@thread
 
-                (context as? android.app.Activity)?.runOnUiThread {
-                    if (context.isFinishing || (Build.VERSION.SDK_INT >= 17 && context.isDestroyed)) return@runOnUiThread
-                    AlertDialog.Builder(context)
+                val activity = context as? android.app.Activity ?: return@thread
+                activity.runOnUiThread {
+                    if (activity.isFinishing || (Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)) return@runOnUiThread
+                    AlertDialog.Builder(activity)
                         .setTitle("NEW UPDATE AVAILABLE")
                         .setMessage("PBO Live Studio $latestVersion is available. Your teams, players and saved scores will remain in this app. Android will ask you to confirm the update.")
                         .setPositiveButton("UPDATE NOW") { _, _ -> downloadAndInstall(context, apkName, apkUrl) }
