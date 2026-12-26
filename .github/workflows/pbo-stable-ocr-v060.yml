@@ -1,4 +1,4 @@
-name: PBO v0.6.0 Room Privacy Signed Stable Candidate
+name: PBO v0.6.1 Room Privacy Signed Stable Candidate
 # Build only from the Room Privacy feature branch; upload a signed candidate, never publish a release.
 # Stable package and existing signing certificate are checked before artifact upload.
 
@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           APK="android-ai-scanner/app/build/outputs/apk/release/app-release.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.punjabbgmi.pbo.stable' versionCode='21' versionName='0.6.0'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.punjabbgmi.pbo.stable' versionCode='22' versionName='0.6.1'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/new-cert.txt"
           OLD_APK="$RUNNER_TEMP/pbo-v0.5.7.apk"
           curl -fL --retry 3 -o "$OLD_APK" "https://github.com/pubggold970-cyber/punjab-bgmi-champions/releases/download/pbo-stable-v0.5.7/PBO-Live-Studio-v0.5.7.apk"
@@ -71,7 +71,7 @@ jobs:
       - name: Upload signed Stable PBO candidate (not a public release)
         uses: actions/upload-artifact@v4
         with:
-          name: PBO-Live-Studio-v0.6.0-ROOM-PRIVACY-SIGNED-CANDIDATE
+          name: PBO-Live-Studio-v0.6.1-ROOM-PRIVACY-SIGNED-CANDIDATE
           path: android-ai-scanner/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 7
