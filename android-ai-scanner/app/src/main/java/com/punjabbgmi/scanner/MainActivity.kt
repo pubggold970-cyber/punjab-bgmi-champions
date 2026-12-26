@@ -206,7 +206,7 @@ class MainActivity : Activity() {
                     action = YouTubeLiveService.ACTION_SET_ROOM_PRIVACY
                     putExtra(YouTubeLiveService.EXTRA_PRIVACY_ENABLED, roomPrivacyEnabled)
                 }
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(privacyIntent) else startService(privacyIntent)
+                startService(privacyIntent)
                 text = if (roomPrivacyEnabled) "SHOW GAME · ROOM PRIVACY ON" else "HIDE GAME · ROOM PRIVACY OFF"
                 status.text = if (roomPrivacyEnabled) "ROOM PRIVACY ON · BGMI video hidden from YouTube." else "ROOM PRIVACY OFF · BGMI video visible on YouTube."
             }
