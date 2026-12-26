@@ -42,5 +42,9 @@ jobs:
           grep -q 'setLiveFrameListener' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
           grep -q 'ACTION_SET_ROOM_PRIVACY' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/MainActivity.kt
           ! grep -q 'ScreenSource' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
+          grep -q 'AudioPlaybackCaptureConfiguration.Builder' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
+          grep -q 'setGameAudioListener' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
+          grep -q 'PboGameAudioBridge.submitPcm16' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
+          grep -q 'setGamePcm16' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
       - name: Compile only (no APK artifact is published)
         run: gradle -p android-ai-scanner clean :app:assembleDebug --no-build-cache
