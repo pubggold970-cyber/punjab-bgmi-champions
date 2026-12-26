@@ -52,6 +52,14 @@ class YouTubeLiveService : Service(), ConnectChecker {
                 return
             }
             captureBinder = binder
+            binder.setGameAudioListener { pcm ->
+                PboGameAudioBridge.submitPcm16(pcm, sampleRate = 48000, channels = 2)
+            }
+            update(if (binder.isGameAudioCaptureRunning()) {
+                "BGMI playback audio capture active · mixing host + guest"
+            } else {
+                "BGMI playback audio unavailable · host mic + guest remain active"
+            })
             binder.setLiveFrameListener { pixels ->
                 val source = videoSource ?: return@setLiveFrameListener
                 // Privacy suppresses only the game frame. PBO/guest GL layers and
@@ -70,6 +78,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
 
         override fun onServiceDisconnected(name: ComponentName?) {
             captureBinder?.setLiveFrameListener(null)
+            captureBinder?.setGameAudioListener(null)
             captureBinder = null
             roomPrivacyEnabled = true
             // Replace the last game frame immediately if the shared capture service dies.
@@ -146,6 +155,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
             PboLeaderboardVideoEncoderLayer.setStream(encoder)
             guestMixSource = mixer
             PboGuestAudioBridge.attach(mixer)
+            PboGameAudioBridge.attach(mixer)
             videoSource = source
             stream = encoder
 
@@ -189,12 +199,16 @@ class YouTubeLiveService : Service(), ConnectChecker {
         if (stopped) return
         stopped = true
         captureBinder?.setLiveFrameListener(null)
+        captureBinder?.setGameAudioListener(null)
         captureBinder = null
         if (captureBound) {
             try { unbindService(captureConnection) } catch (_: Exception) {}
             captureBound = false
         }
-        guestMixSource?.let { PboGuestAudioBridge.detach(it) }
+        guestMixSource?.let {
+            PboGuestAudioBridge.detach(it)
+            PboGameAudioBridge.detach(it)
+        }
         guestMixSource = null
         PboGuestVideoEncoderLayer.setStream(null)
         PboGuestVideoEncoderLayer.setStatusListener(null)
