@@ -46,6 +46,9 @@ jobs:
           grep -Fq 'BufferVideoSource(BufferVideoSource.Format.ARGB' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
           grep -Fq 'setLiveFrameListener' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
           grep -Fq 'ACTION_SET_ROOM_PRIVACY' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/MainActivity.kt
+          grep -Fq 'PboUpdateChecker.checkOnLaunch(this)' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/MainActivity.kt
+          grep -Fq 'releases/latest' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboUpdateChecker.kt
+          grep -Fq 'PBO-Live-Studio' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboUpdateChecker.kt
           grep -Fq 'if (roomPrivacyEnabled) videoSource?.setBuffer(privateFrame)' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
           ! grep -Fq 'ScreenSource' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
           grep -Fq 'AudioPlaybackCaptureConfiguration.Builder' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
