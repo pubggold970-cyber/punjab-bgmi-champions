@@ -1,4 +1,5 @@
 name: PBO v0.6.0 Room Privacy Signed Stable Candidate
+# Build only from the Room Privacy feature branch; upload a signed candidate, never publish a release.
 
 on:
   push:
