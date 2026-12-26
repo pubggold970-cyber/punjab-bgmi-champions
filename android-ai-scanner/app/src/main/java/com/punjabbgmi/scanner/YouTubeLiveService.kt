@@ -72,6 +72,8 @@ class YouTubeLiveService : Service(), ConnectChecker {
             captureBinder?.setLiveFrameListener(null)
             captureBinder = null
             roomPrivacyEnabled = true
+            // Replace the last game frame immediately if the shared capture service dies.
+            videoSource?.setBuffer(privateFrame)
             update("Capture connection lost · game video held hidden")
         }
     }
@@ -101,6 +103,11 @@ class YouTubeLiveService : Service(), ConnectChecker {
                 return START_NOT_STICKY
             }
             ACTION_SET_ROOM_PRIVACY -> {
+                if (stream == null) {
+                    roomPrivacyEnabled = true
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 roomPrivacyEnabled = intent.getBooleanExtra(EXTRA_PRIVACY_ENABLED, true)
                 update(if (roomPrivacyEnabled) "ROOM PRIVACY ON · game video hidden" else "ROOM PRIVACY OFF · game video visible")
                 return START_NOT_STICKY
