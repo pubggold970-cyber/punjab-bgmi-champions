@@ -450,6 +450,7 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(layout) })
         receiveCloudSyncIntent(intent)
         receiveLiveControlIntent(intent)
+        PboUpdateChecker.checkOnLaunch(this)
 
         // Start the permission flow automatically when the app opens. Android still
         // requires the user to approve screen sharing for each capture session.
