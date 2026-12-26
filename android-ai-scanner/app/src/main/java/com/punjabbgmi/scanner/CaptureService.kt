@@ -18,6 +18,8 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
+import android.os.Binder
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
@@ -41,6 +43,15 @@ class CaptureService : Service() {
     private var lastRecognizedText = ""
     private val ocrBusy = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val frameThread = HandlerThread("PBO-frame-fanout").apply { start() }
+    private val frameHandler = Handler(frameThread.looper)
+    @Volatile private var liveFrameListener: ((IntArray) -> Unit)? = null
+    private val localBinder = LocalBinder()
+
+    inner class LocalBinder : Binder() {
+        fun isCapturing(): Boolean = projection != null && display != null
+        fun setLiveFrameListener(listener: ((IntArray) -> Unit)?) { liveFrameListener = listener }
+    }
     private val recognizer =
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
@@ -83,17 +94,30 @@ class CaptureService : Service() {
         reader?.setOnImageAvailableListener({ source ->
             val frame = source.acquireLatestImage() ?: return@setOnImageAvailableListener
             frameCount += 1
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastOcrAt >= OCR_INTERVAL_MS && ocrBusy.compareAndSet(false, true)) {
-                lastOcrAt = now
-                runOcr(frame)
-            } else {
+            val bitmap = try {
+                imageToBitmap(frame)
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not copy shared capture frame", error)
+                null
+            } finally {
                 frame.close()
             }
-            if (frameCount == 1L) {
-                updateNotification("Screen connected · preparing on-device text scan")
+            if (bitmap != null) {
+                // One MediaProjection frame is fanned out: the live encoder receives
+                // a scaled copy while ML Kit keeps its normal adaptive OCR cadence.
+                publishLiveFrame(bitmap)
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastOcrAt >= OCR_INTERVAL_MS && ocrBusy.compareAndSet(false, true)) {
+                    lastOcrAt = now
+                    runOcr(bitmap)
+                } else if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
             }
-        }, mainHandler)
+            if (frameCount == 1L) {
+                updateNotification("Screen connected · OCR and live frame source ready")
+            }
+        }, frameHandler)
 
         display = projection?.createVirtualDisplay(
             "PunjabBGMI-Capture", width, height, metrics.densityDpi,
@@ -104,29 +128,38 @@ class CaptureService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun runOcr(frame: Image) {
-        val bitmap: Bitmap = try {
-            val plane = frame.planes.firstOrNull()
-                ?: throw IllegalStateException("Screen frame has no pixel plane")
-            val pixelStride = plane.pixelStride
-            val rowPaddingPixels = (plane.rowStride - pixelStride * frame.width) / pixelStride
-            val paddedWidth = frame.width + rowPaddingPixels
-            val padded = Bitmap.createBitmap(paddedWidth, frame.height, Bitmap.Config.ARGB_8888)
-            plane.buffer.rewind()
-            padded.copyPixelsFromBuffer(plane.buffer)
-            if (paddedWidth == frame.width) padded else {
-                val cropped = Bitmap.createBitmap(padded, 0, 0, frame.width, frame.height)
-                padded.recycle()
-                cropped
+    private fun imageToBitmap(frame: Image): Bitmap {
+        val plane = frame.planes.firstOrNull()
+            ?: throw IllegalStateException("Screen frame has no pixel plane")
+        val pixelStride = plane.pixelStride
+        val rowPaddingPixels = (plane.rowStride - pixelStride * frame.width) / pixelStride
+        val paddedWidth = frame.width + rowPaddingPixels
+        val padded = Bitmap.createBitmap(paddedWidth, frame.height, Bitmap.Config.ARGB_8888)
+        plane.buffer.rewind()
+        padded.copyPixelsFromBuffer(plane.buffer)
+        if (paddedWidth == frame.width) return padded
+        val cropped = Bitmap.createBitmap(padded, 0, 0, frame.width, frame.height)
+        padded.recycle()
+        return cropped
+    }
+
+    private fun publishLiveFrame(bitmap: Bitmap) {
+        val listener = liveFrameListener ?: return
+        try {
+            val scaled = Bitmap.createScaledBitmap(bitmap, LIVE_WIDTH, LIVE_HEIGHT, true)
+            try {
+                val pixels = IntArray(LIVE_WIDTH * LIVE_HEIGHT)
+                scaled.getPixels(pixels, 0, LIVE_WIDTH, 0, 0, LIVE_WIDTH, LIVE_HEIGHT)
+                listener.invoke(pixels)
+            } finally {
+                if (scaled !== bitmap && !scaled.isRecycled) scaled.recycle()
             }
         } catch (error: Exception) {
-            Log.e(TAG, "Could not convert captured frame to bitmap", error)
-            frame.close()
-            ocrBusy.set(false)
-            return
+            Log.e(TAG, "Live encoder frame delivery failed", error)
         }
-        frame.close()
+    }
 
+    private fun runOcr(bitmap: Bitmap) {
         // First pass uses the untouched frame. A second, throttled contrast pass is
         // used only when the first result is sparse, so normal live matches stay light.
         recognizer.process(InputImage.fromBitmap(bitmap, 0))
@@ -265,7 +298,9 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         stopService(Intent(this, LiveOverlayService::class.java))
+        liveFrameListener = null
         reader?.setOnImageAvailableListener(null, null)
+        frameThread.quitSafely()
         display?.release()
         reader?.close()
         projection?.stop()
@@ -273,7 +308,7 @@ class CaptureService : Service() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onBind(intent: Intent?): IBinder = localBinder
 
     companion object {
         const val EXTRA_RESULT_CODE = "capture_result_code"
@@ -283,6 +318,8 @@ class CaptureService : Service() {
         private const val CHANNEL_ID = "bgmi_capture"
         private const val NOTIFICATION_ID = 31
         private const val OCR_INTERVAL_MS = 900L
+        const val LIVE_WIDTH = 854
+        const val LIVE_HEIGHT = 480
         private const val ENHANCED_RETRY_INTERVAL_MS = 2500L
         private const val MAX_OCR_CHARS = 1200
         private const val TAG = "PunjabBGMI-OCR"
