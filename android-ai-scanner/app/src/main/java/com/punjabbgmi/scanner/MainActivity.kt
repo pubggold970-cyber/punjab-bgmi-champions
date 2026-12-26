@@ -169,7 +169,7 @@ class MainActivity : Activity() {
         val stop = Button(this).apply {
             text = "STOP CAPTURE"
             setOnClickListener {
-                stopService(Intent(this@MainActivity, CaptureService::class.java))
+                startService(Intent(this@MainActivity, CaptureService::class.java).setAction(CaptureService.ACTION_STOP))
                 status.text = "Status: Stopped"
             }
         }
