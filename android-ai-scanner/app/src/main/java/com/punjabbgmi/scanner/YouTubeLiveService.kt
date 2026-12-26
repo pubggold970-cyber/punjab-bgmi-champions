@@ -216,7 +216,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onConnectionStarted(url: String) { update("Connecting to YouTube…") }
-    override fun onConnectionSuccess() { update("LIVE · YouTube connection established · ROOM PRIVACY ON") }
+    override fun onConnectionSuccess() { update(if (roomPrivacyEnabled) "LIVE · YouTube connected · ROOM PRIVACY ON" else "LIVE · YouTube connected · ROOM PRIVACY OFF") }
     override fun onNewBitrate(bitrate: Long) { update("LIVE · ${bitrate / 1000} kbps") }
     override fun onConnectionFailed(reason: String) { update("YouTube connection failed: ${reason.take(100)}") }
     override fun onDisconnect() { update("YouTube stream disconnected") }
