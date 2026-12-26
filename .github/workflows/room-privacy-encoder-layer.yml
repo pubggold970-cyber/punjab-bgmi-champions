@@ -46,5 +46,9 @@ jobs:
           grep -q 'setGameAudioListener' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
           grep -q 'PboGameAudioBridge.submitPcm16' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
           grep -q 'setGamePcm16' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
+          grep -q 'MAX_QUEUED_PCM_BYTES = 48 \* 1024' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
+          grep -q 'MIC_GAIN = 50' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
+          grep -q 'GAME_GAIN = 25' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
+          grep -q 'GUEST_GAIN = 25' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
       - name: Compile only (no APK artifact is published)
         run: gradle -p android-ai-scanner clean :app:assembleDebug --no-build-cache
