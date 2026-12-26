@@ -1,6 +1,12 @@
 name: PBO v0.6.0 Signed Stable OCR Update
 
 on:
+  push:
+    branches:
+      - feature/maximum-ai-ocr
+    paths:
+      - 'android-ai-scanner/**'
+      - '.github/workflows/pbo-stable-ocr-v060.yml'
   workflow_dispatch:
 
 permissions:
