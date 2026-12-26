@@ -93,6 +93,10 @@ class YouTubeLiveService : Service(), ConnectChecker {
             val videoReady = encoder.prepareVideo(854, 480, 650_000, rotation = 0)
             val audioReady = encoder.prepareAudio(32000, true, 64000, echoCanceler = true, noiseSuppressor = true)
             if (!videoReady || !audioReady) throw IllegalStateException("This phone could not prepare video/audio encoding")
+            // MediaProjection may deliver frames only when the game screen changes.
+            // Force encoder renders so the independent PBO leaderboard layer keeps
+            // refreshing even during static/loading screens and between OCR updates.
+            encoder.getGlInterface().setForceRender(true, 15)
             encoder.changeVideoSource(ScreenSource(applicationContext, projection!!))
             PboGuestVideoEncoderLayer.setStream(encoder)
             PboLeaderboardVideoEncoderLayer.setStream(encoder)
