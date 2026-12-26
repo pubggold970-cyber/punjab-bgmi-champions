@@ -9,7 +9,6 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.provider.Settings
 import android.widget.Toast
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -127,7 +126,7 @@ object PboUpdateChecker {
         try {
             val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
             if (Build.VERSION.SDK_INT >= 33) {
-                appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
             } else {
                 @Suppress("DEPRECATION")
                 appContext.registerReceiver(receiver, filter)
@@ -153,5 +152,4 @@ object PboUpdateChecker {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASE_PAGE)))
         }
     }
-}
 }
