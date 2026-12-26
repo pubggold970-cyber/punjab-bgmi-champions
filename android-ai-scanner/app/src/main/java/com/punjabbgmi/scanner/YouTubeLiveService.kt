@@ -55,6 +55,18 @@ class YouTubeLiveService : Service(), ConnectChecker {
                 return
             }
             captureBinder = binder
+            binder.setCaptureStateListener { active, reason ->
+                if (!active && !stopped) {
+                    // Projection revocation/manual capture teardown must stop RTMP,
+                    // not leave YouTube connected to a frozen frame.
+                    roomPrivacyEnabled = true
+                    videoSource?.setBuffer(privateFrame)
+                    stopLive()
+                    publishLiveState(false, "$reason · YouTube Live stopped; game video remains hidden.")
+                    update("$reason · YouTube Live stopped.")
+                    stopSelf()
+                }
+            }
             binder.setGameAudioListener { pcm ->
                 PboGameAudioBridge.submitPcm16(pcm, sampleRate = 48000, channels = 2)
             }
@@ -81,6 +93,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            captureBinder?.setCaptureStateListener(null)
             captureBinder?.setLiveFrameListener(null)
             captureBinder?.setGameAudioListener(null)
             captureBinder = null
@@ -220,6 +233,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
         if (stopped) return
         stopped = true
         publishLiveState(false, "YouTube Live is not running. Room Privacy control disabled.")
+        captureBinder?.setCaptureStateListener(null)
         captureBinder?.setLiveFrameListener(null)
         captureBinder?.setGameAudioListener(null)
         captureBinder = null
