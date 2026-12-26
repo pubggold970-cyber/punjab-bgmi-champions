@@ -24,6 +24,9 @@ class YouTubeLiveService : Service(), ConnectChecker {
         const val ACTION_STOP = "com.punjabbgmi.pbo.YOUTUBE_STOP"
         const val ACTION_TOGGLE_MIC = "com.punjabbgmi.pbo.YOUTUBE_TOGGLE_MIC"
         const val ACTION_SET_ROOM_PRIVACY = "com.punjabbgmi.pbo.SET_ROOM_PRIVACY"
+        const val ACTION_LIVE_STATE = "com.punjabbgmi.pbo.YOUTUBE_LIVE_STATE"
+        const val EXTRA_LIVE_ACTIVE = "youtube_live_active"
+        const val EXTRA_LIVE_MESSAGE = "youtube_live_message"
         const val EXTRA_PRIVACY_ENABLED = "room_privacy_enabled"
         const val EXTRA_RTMP_URL = "youtube_rtmp_url"
         private const val CHANNEL_ID = "pbo_youtube_live"
@@ -68,6 +71,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
             }
             try {
                 stream?.startStream(pendingEndpoint)
+                publishLiveState(true, "YouTube encoder started · ROOM PRIVACY ON; confirm the private YouTube output before using room credentials.")
                 update("Connecting · ROOM PRIVACY ON (game video hidden)")
             } catch (error: Exception) {
                 update("YouTube stream could not start: ${error.message ?: "unknown error"}")
@@ -184,6 +188,15 @@ class YouTubeLiveService : Service(), ConnectChecker {
             .build()
     }
 
+    private fun publishLiveState(active: Boolean, message: String) {
+        sendBroadcast(Intent(ACTION_LIVE_STATE).apply {
+            setPackage(packageName)
+            putExtra(EXTRA_LIVE_ACTIVE, active)
+            putExtra(EXTRA_PRIVACY_ENABLED, roomPrivacyEnabled)
+            putExtra(EXTRA_LIVE_MESSAGE, message)
+        })
+    }
+
     private fun update(message: String) {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(message))
     }
@@ -201,6 +214,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
     private fun stopLive() {
         if (stopped) return
         stopped = true
+        publishLiveState(false, "YouTube Live is not running. Room Privacy control disabled.")
         captureBinder?.setLiveFrameListener(null)
         captureBinder?.setGameAudioListener(null)
         captureBinder = null
@@ -233,10 +247,19 @@ class YouTubeLiveService : Service(), ConnectChecker {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onConnectionStarted(url: String) { update("Connecting to YouTube…") }
-    override fun onConnectionSuccess() { update(if (roomPrivacyEnabled) "LIVE · YouTube connected · ROOM PRIVACY ON" else "LIVE · YouTube connected · ROOM PRIVACY OFF") }
+    override fun onConnectionSuccess() {
+        publishLiveState(true, if (roomPrivacyEnabled) "LIVE · YouTube connected · ROOM PRIVACY ON" else "LIVE · YouTube connected · ROOM PRIVACY OFF")
+        update(if (roomPrivacyEnabled) "LIVE · YouTube connected · ROOM PRIVACY ON" else "LIVE · YouTube connected · ROOM PRIVACY OFF")
+    }
     override fun onNewBitrate(bitrate: Long) { update("LIVE · ${bitrate / 1000} kbps") }
-    override fun onConnectionFailed(reason: String) { update("YouTube connection failed: ${reason.take(100)}") }
-    override fun onDisconnect() { update("YouTube stream disconnected") }
+    override fun onConnectionFailed(reason: String) {
+        publishLiveState(false, "YouTube connection failed: ${reason.take(100)}")
+        update("YouTube connection failed: ${reason.take(100)}")
+    }
+    override fun onDisconnect() {
+        publishLiveState(false, "YouTube stream disconnected · Room Privacy control disabled.")
+        update("YouTube stream disconnected")
+    }
     override fun onAuthError() { update("YouTube rejected the stream key. Check the key.") }
     override fun onAuthSuccess() { update("YouTube stream key accepted") }
 }
