@@ -76,6 +76,7 @@ class MainActivity : Activity() {
     private lateinit var youtubeKeyInput: EditText
     private lateinit var roomPrivacyButton: Button
     private var roomPrivacyEnabled = true
+    private var youtubeLiveActive = false
     private val PBO_BACKUP_CREATE_REQUEST = 703
     private val PBO_BACKUP_RESTORE_REQUEST = 704
     private var autoCaptureRequestLaunched = false
@@ -116,6 +117,15 @@ class MainActivity : Activity() {
 
     private val ocrReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == YouTubeLiveService.ACTION_LIVE_STATE) {
+                youtubeLiveActive = intent.getBooleanExtra(YouTubeLiveService.EXTRA_LIVE_ACTIVE, false)
+                roomPrivacyEnabled = intent.getBooleanExtra(YouTubeLiveService.EXTRA_PRIVACY_ENABLED, true)
+                roomPrivacyButton.isEnabled = youtubeLiveActive
+                roomPrivacyButton.text = if (roomPrivacyEnabled) "SHOW GAME · ROOM PRIVACY ON" else "HIDE GAME · ROOM PRIVACY OFF"
+                val liveMessage = intent.getStringExtra(YouTubeLiveService.EXTRA_LIVE_MESSAGE).orEmpty()
+                if (liveMessage.isNotBlank()) status.text = liveMessage
+                return
+            }
             if (intent?.action == LiveOverlayService.ACTION_GUEST_INVITE_PLAYER) {
                 val selectedPlayer = intent.getStringExtra(LiveOverlayService.EXTRA_GUEST_PLAYER_NAME).orEmpty()
                 val selectedIndex = intent.getIntExtra(LiveOverlayService.EXTRA_GUEST_PLAYER_INDEX, -1)
@@ -200,7 +210,12 @@ class MainActivity : Activity() {
         }
         roomPrivacyButton = Button(this).apply {
             text = "SHOW GAME · ROOM PRIVACY ON"
+            isEnabled = false
             setOnClickListener {
+                if (!youtubeLiveActive) {
+                    status.text = "Start YouTube Live first. Room Privacy control is enabled only while the encoder is running."
+                    return@setOnClickListener
+                }
                 roomPrivacyEnabled = !roomPrivacyEnabled
                 val privacyIntent = Intent(this@MainActivity, YouTubeLiveService::class.java).apply {
                     action = YouTubeLiveService.ACTION_SET_ROOM_PRIVACY
@@ -216,6 +231,8 @@ class MainActivity : Activity() {
             setOnClickListener {
                 stopService(Intent(this@MainActivity, YouTubeLiveService::class.java).setAction(YouTubeLiveService.ACTION_STOP))
                 roomPrivacyEnabled = true
+                youtubeLiveActive = false
+                roomPrivacyButton.isEnabled = false
                 roomPrivacyButton.text = "SHOW GAME · ROOM PRIVACY ON"
                 status.text = "YouTube Live stopped. BGMI OCR capture remains active."
             }
@@ -947,7 +964,11 @@ class MainActivity : Activity() {
         // Reuse the already-running CaptureService MediaProjection. It fans out
         // the same frames to OCR and the YouTube encoder; never request a second session.
         roomPrivacyEnabled = true
-        if (::roomPrivacyButton.isInitialized) roomPrivacyButton.text = "SHOW GAME · ROOM PRIVACY ON"
+        youtubeLiveActive = false
+        if (::roomPrivacyButton.isInitialized) {
+            roomPrivacyButton.isEnabled = false
+            roomPrivacyButton.text = "SHOW GAME · ROOM PRIVACY ON"
+        }
         val liveIntent = Intent(this, YouTubeLiveService::class.java).apply {
             action = YouTubeLiveService.ACTION_START
             putExtra(YouTubeLiveService.EXTRA_RTMP_URL, pendingLiveUrl)
@@ -2191,6 +2212,7 @@ class MainActivity : Activity() {
         val filter = IntentFilter(CaptureService.ACTION_OCR_TEXT).apply {
             addAction(FaceCameraOverlayService.ACTION_CREATE_GUEST_INVITE)
             addAction(LiveOverlayService.ACTION_GUEST_INVITE_PLAYER)
+            addAction(YouTubeLiveService.ACTION_LIVE_STATE)
         }
         if (!pboReceiverRegistered) {
             if (Build.VERSION.SDK_INT >= 33) {
