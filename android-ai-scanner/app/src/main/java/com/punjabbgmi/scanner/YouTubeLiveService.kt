@@ -41,6 +41,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
     override fun onCreate() {
         super.onCreate()
         PboGuestVideoEncoderLayer.setStatusListener { message -> update(message) }
+        PboLeaderboardVideoEncoderLayer.setStatusListener { message -> update(message) }
         val filter = IntentFilter(ACTION_TOGGLE_MIC)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(micToggleReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(micToggleReceiver, filter)
@@ -94,6 +95,7 @@ class YouTubeLiveService : Service(), ConnectChecker {
             if (!videoReady || !audioReady) throw IllegalStateException("This phone could not prepare video/audio encoding")
             encoder.changeVideoSource(ScreenSource(applicationContext, projection!!))
             PboGuestVideoEncoderLayer.setStream(encoder)
+            PboLeaderboardVideoEncoderLayer.setStream(encoder)
             guestMixSource = mixer
             PboGuestAudioBridge.attach(mixer)
             stream = encoder
@@ -139,6 +141,8 @@ class YouTubeLiveService : Service(), ConnectChecker {
         guestMixSource = null
         PboGuestVideoEncoderLayer.setStream(null)
         PboGuestVideoEncoderLayer.setStatusListener(null)
+        PboLeaderboardVideoEncoderLayer.setStream(null)
+        PboLeaderboardVideoEncoderLayer.setStatusListener(null)
         try { stream?.stopStream() } catch (_: Exception) {}
         try { stream?.release() } catch (_: Exception) {}
         stream = null
