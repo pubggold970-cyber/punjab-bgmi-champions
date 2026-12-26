@@ -95,20 +95,29 @@ class CaptureService : Service() {
         reader?.setOnImageAvailableListener({ source ->
             val frame = source.acquireLatestImage() ?: return@setOnImageAvailableListener
             frameCount += 1
+            val now = SystemClock.elapsedRealtime()
+            val sendLiveFrame = liveFrameListener != null && now - lastLiveFrameAt >= LIVE_FRAME_INTERVAL_MS
+            val runOcrNow = now - lastOcrAt >= OCR_INTERVAL_MS && ocrBusy.compareAndSet(false, true)
+            if (!sendLiveFrame && !runOcrNow) {
+                frame.close()
+                return@setOnImageAvailableListener
+            }
             val bitmap = try {
                 imageToBitmap(frame)
             } catch (error: Exception) {
                 Log.e(TAG, "Could not copy shared capture frame", error)
+                if (runOcrNow) ocrBusy.set(false)
                 null
             } finally {
                 frame.close()
             }
             if (bitmap != null) {
-                // One MediaProjection frame is fanned out: the live encoder receives
-                // a scaled copy while ML Kit keeps its normal adaptive OCR cadence.
-                publishLiveFrame(bitmap)
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastOcrAt >= OCR_INTERVAL_MS && ocrBusy.compareAndSet(false, true)) {
+                // Convert only frames needed by the 15 FPS encoder or adaptive OCR.
+                if (sendLiveFrame) {
+                    lastLiveFrameAt = now
+                    publishLiveFrame(bitmap)
+                }
+                if (runOcrNow) {
                     lastOcrAt = now
                     runOcr(bitmap)
                 } else if (!bitmap.isRecycled) {
@@ -146,9 +155,6 @@ class CaptureService : Service() {
 
     private fun publishLiveFrame(bitmap: Bitmap) {
         val listener = liveFrameListener ?: return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastLiveFrameAt < LIVE_FRAME_INTERVAL_MS) return
-        lastLiveFrameAt = now
         try {
             val scaled = Bitmap.createScaledBitmap(bitmap, LIVE_WIDTH, LIVE_HEIGHT, true)
             try {
