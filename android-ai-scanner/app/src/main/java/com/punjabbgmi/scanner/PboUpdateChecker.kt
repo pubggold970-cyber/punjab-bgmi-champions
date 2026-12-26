@@ -97,7 +97,42 @@ object PboUpdateChecker {
     }
 
     private fun downloadAndInstall(context: Context, fileName: String, apkUrl: String) {
+        val appContext = context.applicationContext
+        var downloadId = 0L
+        var receiverRegistered = false
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != downloadId) return
+                try {
+                    val uri = manager.getUriForDownloadedFile(downloadId)
+                    if (uri == null) {
+                        Toast.makeText(appContext, "Update download failed. Please retry from the official PBO Releases page.", Toast.LENGTH_LONG).show()
+                        return
+                    }
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    appContext.startActivity(installIntent)
+                } catch (_: Exception) {
+                    Toast.makeText(appContext, "Download complete. Tap the PBO update notification to install.", Toast.LENGTH_LONG).show()
+                } finally {
+                    try { appContext.unregisterReceiver(this) } catch (_: Exception) {}
+                }
+            }
+        }
+
         try {
+            val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+            if (Build.VERSION.SDK_INT >= 33) {
+                appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                appContext.registerReceiver(receiver, filter)
+            }
+            receiverRegistered = true
+
             val request = DownloadManager.Request(Uri.parse(apkUrl)).apply {
                 setTitle("PBO Live Studio update")
                 setDescription("Downloading $fileName")
@@ -107,12 +142,15 @@ object PboUpdateChecker {
                 setAllowedOverMetered(true)
                 setAllowedOverRoaming(false)
             }
-            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            manager.enqueue(request)
-            Toast.makeText(context, "Update downloading. Tap the download notification if Android does not open the installer automatically.", Toast.LENGTH_LONG).show()
+            downloadId = manager.enqueue(request)
+            Toast.makeText(context, "Update downloading. Android will open the installer when the download finishes.", Toast.LENGTH_LONG).show()
         } catch (_: Exception) {
+            if (receiverRegistered) {
+                try { appContext.unregisterReceiver(receiver) } catch (_: Exception) {}
+            }
             Toast.makeText(context, "Could not start the update download. Open the official PBO Releases page.", Toast.LENGTH_LONG).show()
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASE_PAGE)))
         }
     }
+}
 }
