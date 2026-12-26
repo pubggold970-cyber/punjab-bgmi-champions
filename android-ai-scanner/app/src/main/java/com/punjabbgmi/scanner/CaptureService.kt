@@ -54,13 +54,19 @@ class CaptureService : Service() {
     @Volatile private var liveFrameListener: ((IntArray) -> Unit)? = null
     @Volatile private var gameAudioListener: ((ByteArray) -> Unit)? = null
     @Volatile private var gameAudioRunning = false
+    @Volatile private var captureActive = false
+    @Volatile private var captureStateListener: ((Boolean, String) -> Unit)? = null
     private var playbackAudioRecord: AudioRecord? = null
     private var playbackAudioThread: Thread? = null
     private val localBinder = LocalBinder()
     private val failClosedLiveFrame = IntArray(LIVE_WIDTH * LIVE_HEIGHT) { android.graphics.Color.BLACK }
 
     inner class LocalBinder : Binder() {
-        fun isCapturing(): Boolean = projection != null && display != null
+        fun isCapturing(): Boolean = captureActive && projection != null && display != null
+        fun setCaptureStateListener(listener: ((Boolean, String) -> Unit)?) {
+            captureStateListener = listener
+            listener?.invoke(captureActive, if (captureActive) "Screen capture active" else "Screen capture is not active")
+        }
         fun setLiveFrameListener(listener: ((IntArray) -> Unit)?) { liveFrameListener = listener }
         fun setGameAudioListener(listener: ((ByteArray) -> Unit)?) {
             gameAudioListener = listener
@@ -96,12 +102,9 @@ class CaptureService : Service() {
         projection = manager.getMediaProjection(code, data)
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
-                // If Android revokes screen capture while YouTube is bound, replace
-                // the last visible game frame with black before capture shuts down.
-                try { liveFrameListener?.invoke(failClosedLiveFrame) } catch (_: Exception) {}
-                liveFrameListener = null
-                gameAudioListener = null
-                stopGameAudioCapture()
+                // Explicitly notify bound clients: stopSelf() alone does not destroy
+                // a service while YouTubeLiveService remains bound to it.
+                tearDownCapture("Android stopped or revoked screen capture", stopProjection = false)
                 stopSelf()
             }
         }, mainHandler)
@@ -154,6 +157,13 @@ class CaptureService : Service() {
             "PunjabBGMI-Capture", width, height, metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, mainHandler
         )
+        if (display == null) {
+            tearDownCapture("Could not create the screen capture display")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        captureActive = true
+        captureStateListener?.invoke(true, "Screen capture active")
         updateNotification("Screen capture active · adaptive on-device OCR ready")
         if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) startService(Intent(this, LiveOverlayService::class.java))
         return START_NOT_STICKY
@@ -399,18 +409,37 @@ class CaptureService : Service() {
                 .build()
         }
 
-    override fun onDestroy() {
-        stopGameAudioCapture()
-        gameAudioListener = null
-        stopService(Intent(this, LiveOverlayService::class.java))
+    private fun tearDownCapture(reason: String, stopProjection: Boolean = true) {
+        val wasActive = captureActive || projection != null || display != null
+        captureActive = false
+        // Blacken the encoder before notifying the client or releasing the source.
         try { liveFrameListener?.invoke(failClosedLiveFrame) } catch (_: Exception) {}
+        if (wasActive) {
+            try { captureStateListener?.invoke(false, reason) } catch (error: Exception) {
+                Log.w(TAG, "Capture-stop listener failed", error)
+            }
+        }
         liveFrameListener = null
+        gameAudioListener = null
+        stopGameAudioCapture()
         reader?.setOnImageAvailableListener(null, null)
+        display?.release()
+        display = null
+        reader?.close()
+        reader = null
+        val oldProjection = projection
+        projection = null
+        if (stopProjection) {
+            try { oldProjection?.stop() } catch (_: Exception) {}
+        }
+    }
+
+    override fun onDestroy() {
+        tearDownCapture("Screen capture service stopped")
+        captureStateListener = null
+        stopService(Intent(this, LiveOverlayService::class.java))
         frameHandler.removeCallbacksAndMessages(null)
         frameThread.quitSafely()
-        display?.release()
-        reader?.close()
-        projection?.stop()
         recognizer.close()
         super.onDestroy()
     }
