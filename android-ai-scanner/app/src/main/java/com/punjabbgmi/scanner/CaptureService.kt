@@ -313,6 +313,7 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         stopService(Intent(this, LiveOverlayService::class.java))
+        try { liveFrameListener?.invoke(failClosedLiveFrame) } catch (_: Exception) {}
         liveFrameListener = null
         reader?.setOnImageAvailableListener(null, null)
         frameHandler.removeCallbacksAndMessages(null)
