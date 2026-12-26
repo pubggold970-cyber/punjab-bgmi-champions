@@ -2303,24 +2303,6 @@ class MainActivity : Activity() {
             }
             return
         }
-        if (requestCode == youtubeLiveRequestCode) {
-            if (resultCode == RESULT_OK && data != null) {
-                val liveIntent = Intent(this, YouTubeLiveService::class.java).apply {
-                    action = YouTubeLiveService.ACTION_START
-                    putExtra(YouTubeLiveService.EXTRA_RESULT_CODE, resultCode)
-                    putExtra(YouTubeLiveService.EXTRA_RESULT_DATA, data)
-                    putExtra(YouTubeLiveService.EXTRA_RTMP_URL, pendingLiveUrl)
-                }
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(liveIntent) else startService(liveIntent)
-                status.text = "YouTube Live starting · Game capture + microphone. Face camera is optional."
-            } else {
-                status.text = "YouTube screen-sharing permission cancelled. Restarting OCR…"
-                autoCaptureRequestLaunched = false
-                val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                requestScreenCapture(manager)
-            }
-            return
-        }
         if (requestCode != this.requestCode) return
         if (resultCode == RESULT_OK && data != null) {
             val service = Intent(this, CaptureService::class.java).apply {
