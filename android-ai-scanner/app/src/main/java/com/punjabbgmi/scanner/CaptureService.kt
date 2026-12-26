@@ -6,6 +6,10 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
@@ -22,6 +26,7 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,6 +37,7 @@ class CaptureService : Service() {
     private var display: VirtualDisplay? = null
     private var frameCount = 0L
     private var lastOcrAt = 0L
+    private var lastEnhancedRetryAt = 0L
     private var lastRecognizedText = ""
     private val ocrBusy = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -50,6 +56,12 @@ class CaptureService : Service() {
         }
         if (data == null) {
             stopSelf()
+            return START_NOT_STICKY
+        }
+
+        // Avoid opening a second projection/ImageReader session if Android redelivers start.
+        if (projection != null && display != null) {
+            updateNotification("Screen capture active · adaptive OCR running")
             return START_NOT_STICKY
         }
 
@@ -87,7 +99,7 @@ class CaptureService : Service() {
             "PunjabBGMI-Capture", width, height, metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, mainHandler
         )
-        updateNotification("Screen capture active · on-device OCR ready")
+        updateNotification("Screen capture active · adaptive on-device OCR ready")
         if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) startService(Intent(this, LiveOverlayService::class.java))
         return START_NOT_STICKY
     }
@@ -115,36 +127,111 @@ class CaptureService : Service() {
         }
         frame.close()
 
-        val image = InputImage.fromBitmap(bitmap, 0)
-        recognizer.process(image)
+        // First pass uses the untouched frame. A second, throttled contrast pass is
+        // used only when the first result is sparse, so normal live matches stay light.
+        recognizer.process(InputImage.fromBitmap(bitmap, 0))
             .addOnSuccessListener { result ->
-                val text = result.textBlocks
-                    .flatMap { block -> block.lines.map { it.text.trim() } }
-                    .filter { it.isNotBlank() }
-                    .joinToString(" | ")
-                    .take(MAX_OCR_CHARS)
-                if (text.isNotBlank()) {
-                    // Send every OCR sample, including unchanged text. The activity
-                    // needs repeated samples to reject one-frame OCR noise safely.
-                    if (text != lastRecognizedText) {
-                        lastRecognizedText = text
-                        Log.d(TAG, "OCR_TEXT: $text")
-                        updateNotification("OCR reading screen · text detected")
-                    }
-                    sendBroadcast(Intent(ACTION_OCR_TEXT).apply {
-                        setPackage(packageName)
-                        putExtra(EXTRA_OCR_TEXT, text)
-                    })
+                val originalLines = extractLines(result)
+                val now = SystemClock.elapsedRealtime()
+                val shouldRetry = shouldRetryWithEnhancedPass(originalLines) &&
+                    now - lastEnhancedRetryAt >= ENHANCED_RETRY_INTERVAL_MS
+
+                if (!shouldRetry) {
+                    publishOcrLines(originalLines)
+                    finishFrame(bitmap)
+                    return@addOnSuccessListener
                 }
+
+                lastEnhancedRetryAt = now
+                val enhanced = try {
+                    createEnhancedBitmap(bitmap)
+                } catch (error: Exception) {
+                    Log.w(TAG, "Enhanced OCR preprocessing failed; keeping original result", error)
+                    publishOcrLines(originalLines)
+                    finishFrame(bitmap)
+                    return@addOnSuccessListener
+                }
+
+                recognizer.process(InputImage.fromBitmap(enhanced, 0))
+                    .addOnSuccessListener { enhancedResult ->
+                        val enhancedLines = extractLines(enhancedResult)
+                        val selected = if (qualityScore(enhancedLines) > qualityScore(originalLines) + 2) {
+                            enhancedLines
+                        } else {
+                            originalLines
+                        }
+                        publishOcrLines(selected)
+                    }
+                    .addOnFailureListener { error ->
+                        Log.w(TAG, "Enhanced OCR retry failed; keeping original result", error)
+                        publishOcrLines(originalLines)
+                    }
+                    .addOnCompleteListener {
+                        enhanced.recycle()
+                        finishFrame(bitmap)
+                    }
             }
             .addOnFailureListener { error ->
                 Log.e(TAG, "On-device OCR failed", error)
                 updateNotification("Screen capture active · OCR scan error")
+                finishFrame(bitmap)
             }
-            .addOnCompleteListener {
-                bitmap.recycle()
-                ocrBusy.set(false)
-            }
+    }
+
+    private fun extractLines(result: Text): List<String> =
+        result.textBlocks
+            .flatMap { block -> block.lines.map { it.text.trim() } }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+    private fun shouldRetryWithEnhancedPass(lines: List<String>): Boolean {
+        val text = lines.joinToString(" ")
+        val usefulCharacters = text.count { it.isLetterOrDigit() }
+        return lines.isEmpty() || lines.size < 3 || usefulCharacters < 24
+    }
+
+    private fun qualityScore(lines: List<String>): Int =
+        lines.sumOf { line ->
+            val useful = line.count { it.isLetterOrDigit() }
+            useful + (line.length / 8) - if (useful <= 1) 4 else 0
+        }
+
+    private fun createEnhancedBitmap(source: Bitmap): Bitmap {
+        val enhanced = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val grayscale = ColorMatrix().apply { setSaturation(0f) }
+        val contrast = ColorMatrix(
+            floatArrayOf(
+                1.18f, 0f, 0f, 0f, -22f,
+                0f, 1.18f, 0f, 0f, -22f,
+                0f, 0f, 1.18f, 0f, -22f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        grayscale.postConcat(contrast)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(grayscale)
+        }
+        Canvas(enhanced).drawBitmap(source, 0f, 0f, paint)
+        return enhanced
+    }
+
+    private fun publishOcrLines(lines: List<String>) {
+        val text = lines.joinToString(" | ").take(MAX_OCR_CHARS)
+        if (text.isBlank()) return
+        if (text != lastRecognizedText) {
+            lastRecognizedText = text
+            Log.d(TAG, "OCR_TEXT: $text")
+            updateNotification("OCR reading screen · text detected")
+        }
+        sendBroadcast(Intent(ACTION_OCR_TEXT).apply {
+            setPackage(packageName)
+            putExtra(EXTRA_OCR_TEXT, text)
+        })
+    }
+
+    private fun finishFrame(bitmap: Bitmap) {
+        if (!bitmap.isRecycled) bitmap.recycle()
+        ocrBusy.set(false)
     }
 
     private fun createChannel() {
@@ -196,6 +283,7 @@ class CaptureService : Service() {
         private const val CHANNEL_ID = "bgmi_capture"
         private const val NOTIFICATION_ID = 31
         private const val OCR_INTERVAL_MS = 900L
+        private const val ENHANCED_RETRY_INTERVAL_MS = 2500L
         private const val MAX_OCR_CHARS = 1200
         private const val TAG = "PunjabBGMI-OCR"
     }
