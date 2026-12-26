@@ -85,8 +85,8 @@ object PboGameAudioBridge {
         for (frame in 0 until outputFrames) {
             val sourceFrame = minOf(inputFrames - 1, (frame.toLong() * sampleRate / 32000L).toInt())
             val base = sourceFrame * channels
-            val left = input.getShort(base * channels.coerceAtLeast(1) * 2)
-            val right = if (channels > 1) input.getShort((base * channels + 1) * 2) else left
+            val left = input.getShort(base * 2)
+            val right = if (channels > 1) input.getShort((base + 1) * 2) else left
             target.putShort(frame * 4, left)
             target.putShort(frame * 4 + 2, right)
         }
