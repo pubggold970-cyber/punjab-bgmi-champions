@@ -118,6 +118,9 @@ class YouTubeLiveService : Service(), ConnectChecker {
                     return START_NOT_STICKY
                 }
                 roomPrivacyEnabled = intent.getBooleanExtra(EXTRA_PRIVACY_ENABLED, true)
+                // Hide the last submitted game frame immediately. Do not wait for
+                // another ImageReader callback: a static BGMI screen may not emit one.
+                if (roomPrivacyEnabled) videoSource?.setBuffer(privateFrame)
                 update(if (roomPrivacyEnabled) "ROOM PRIVACY ON · game video hidden" else "ROOM PRIVACY OFF · game video visible")
                 return START_NOT_STICKY
             }
