@@ -70,8 +70,8 @@ class YouTubeLiveService : Service(), ConnectChecker {
                 source.setBuffer(if (roomPrivacyEnabled) privateFrame else pixels)
             }
             try {
+                // Keep the privacy control disabled until RTMP connection succeeds.
                 stream?.startStream(pendingEndpoint)
-                publishLiveState(true, "YouTube encoder started · ROOM PRIVACY ON; confirm the private YouTube output before using room credentials.")
                 update("Connecting · ROOM PRIVACY ON (game video hidden)")
             } catch (error: Exception) {
                 update("YouTube stream could not start: ${error.message ?: "unknown error"}")
@@ -87,7 +87,10 @@ class YouTubeLiveService : Service(), ConnectChecker {
             roomPrivacyEnabled = true
             // Replace the last game frame immediately if the shared capture service dies.
             videoSource?.setBuffer(privateFrame)
-            update("Capture connection lost · game video held hidden")
+            stopLive()
+            publishLiveState(false, "OCR capture disconnected · YouTube Live stopped; game video is not exposed.")
+            update("OCR capture disconnected · YouTube Live stopped.")
+            stopSelf()
         }
     }
 
@@ -125,7 +128,9 @@ class YouTubeLiveService : Service(), ConnectChecker {
                 // Hide the last submitted game frame immediately. Do not wait for
                 // another ImageReader callback: a static BGMI screen may not emit one.
                 if (roomPrivacyEnabled) videoSource?.setBuffer(privateFrame)
-                update(if (roomPrivacyEnabled) "ROOM PRIVACY ON · game video hidden" else "ROOM PRIVACY OFF · game video visible")
+                val message = if (roomPrivacyEnabled) "ROOM PRIVACY ON · game video hidden" else "ROOM PRIVACY OFF · game video visible"
+                publishLiveState(true, message)
+                update(message)
                 return START_NOT_STICKY
             }
         }
@@ -253,14 +258,27 @@ class YouTubeLiveService : Service(), ConnectChecker {
     }
     override fun onNewBitrate(bitrate: Long) { update("LIVE · ${bitrate / 1000} kbps") }
     override fun onConnectionFailed(reason: String) {
-        publishLiveState(false, "YouTube connection failed: ${reason.take(100)}")
-        update("YouTube connection failed: ${reason.take(100)}")
+        val message = "YouTube connection failed: ${reason.take(100)}"
+        stopLive()
+        publishLiveState(false, message)
+        update(message)
+        stopSelf()
     }
     override fun onDisconnect() {
-        publishLiveState(false, "YouTube stream disconnected · Room Privacy control disabled.")
-        update("YouTube stream disconnected")
+        if (!stopped) {
+            stopLive()
+            publishLiveState(false, "YouTube stream disconnected · Room Privacy control disabled.")
+            update("YouTube stream disconnected · Room Privacy control disabled.")
+            stopSelf()
+        }
     }
-    override fun onAuthError() { update("YouTube rejected the stream key. Check the key.") }
+    override fun onAuthError() {
+        val message = "YouTube rejected the stream key. Check the key."
+        stopLive()
+        publishLiveState(false, message)
+        update(message)
+        stopSelf()
+    }
     override fun onAuthSuccess() { update("YouTube stream key accepted") }
 }
 
