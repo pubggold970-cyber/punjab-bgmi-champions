@@ -1,9 +1,10 @@
-name: PBO v0.6.0 Signed Stable OCR Update
+name: PBO v0.6.0 Room Privacy Signed Stable Candidate
 
 on:
   push:
     branches:
       - feature/maximum-ai-ocr
+      - feature/room-privacy-encoder-layer
     paths:
       - 'android-ai-scanner/**'
       - '.github/workflows/pbo-stable-ocr-v060.yml'
@@ -13,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  signed-stable-ocr:
+  signed-stable-candidate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,23 +44,32 @@ jobs:
           test -n "$ANDROID_KEY_PASSWORD" || (echo "Missing ANDROID_KEY_PASSWORD secret" && exit 1)
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/pbo-release.jks"
           test -s "$RUNNER_TEMP/pbo-release.jks"
-      - name: Build signed Stable PBO OCR update
+      - name: Build signed Stable PBO candidate
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/pbo-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle -p android-ai-scanner clean :app:assembleRelease --no-build-cache
-      - name: Verify stable package, upgrade version, and APK signature
+      - name: Verify stable package, version, and APK signature
+        shell: bash
         run: |
+          set -euo pipefail
           APK="android-ai-scanner/app/build/outputs/apk/release/app-release.apk"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.punjabbgmi.pbo.stable' versionCode='21' versionName='0.6.0'"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/new-cert.txt"
+          OLD_APK="$RUNNER_TEMP/pbo-v0.5.7.apk"
+          curl -fL --retry 3 -o "$OLD_APK" "https://github.com/pubggold970-cyber/punjab-bgmi-champions/releases/download/pbo-stable-v0.5.7/PBO-Live-Studio-v0.5.7.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$OLD_APK" | tee "$RUNNER_TEMP/old-cert.txt"
+          OLD_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/old-cert.txt" | head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          NEW_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/new-cert.txt" | head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          test -n "$OLD_CERT" && test "$OLD_CERT" = "$NEW_CERT" || (echo "SIGNING CERTIFICATE MISMATCH — DO NOT INSTALL" && exit 1)
+          echo "RESULT: UPDATE SIGNATURE MATCHES THE PREVIOUS STABLE PBO CERTIFICATE."
           sha256sum "$APK"
-      - name: Upload signed Stable PBO OCR update
+      - name: Upload signed Stable PBO candidate (not a public release)
         uses: actions/upload-artifact@v4
         with:
-          name: PBO-Live-Studio-v0.6.0-SIGNED-STABLE-OCR-UPDATE
+          name: PBO-Live-Studio-v0.6.0-ROOM-PRIVACY-SIGNED-CANDIDATE
           path: android-ai-scanner/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 7
