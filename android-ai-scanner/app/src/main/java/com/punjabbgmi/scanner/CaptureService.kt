@@ -48,6 +48,7 @@ class CaptureService : Service() {
     private val frameHandler = Handler(frameThread.looper)
     @Volatile private var liveFrameListener: ((IntArray) -> Unit)? = null
     private val localBinder = LocalBinder()
+    private val failClosedLiveFrame = IntArray(LIVE_WIDTH * LIVE_HEIGHT) { android.graphics.Color.BLACK }
 
     inner class LocalBinder : Binder() {
         fun isCapturing(): Boolean = projection != null && display != null
@@ -81,6 +82,10 @@ class CaptureService : Service() {
         projection = manager.getMediaProjection(code, data)
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
+                // If Android revokes screen capture while YouTube is bound, replace
+                // the last visible game frame with black before capture shuts down.
+                try { liveFrameListener?.invoke(failClosedLiveFrame) } catch (_: Exception) {}
+                liveFrameListener = null
                 stopSelf()
             }
         }, mainHandler)
