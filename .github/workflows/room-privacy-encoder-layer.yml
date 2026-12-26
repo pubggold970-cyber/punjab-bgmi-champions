@@ -1,3 +1,4 @@
+# CI refresh: validate the latest shared-capture Room Privacy pipeline.
 name: PBO Room Privacy Encoder Layer Check
 
 on:
