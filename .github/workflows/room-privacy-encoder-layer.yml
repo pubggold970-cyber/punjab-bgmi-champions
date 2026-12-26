@@ -37,5 +37,9 @@ jobs:
           grep -q 'applicationId = "com.punjabbgmi.pbo.stable"' android-ai-scanner/app/build.gradle.kts
           grep -q 'versionCode = 21' android-ai-scanner/app/build.gradle.kts
           grep -q 'versionName = "0.6.0"' android-ai-scanner/app/build.gradle.kts
+          grep -q 'BufferVideoSource(BufferVideoSource.Format.ARGB' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
+          grep -q 'setLiveFrameListener' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
+          grep -q 'ACTION_SET_ROOM_PRIVACY' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/MainActivity.kt
+          ! grep -q 'ScreenSource' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
       - name: Compile only (no APK artifact is published)
         run: gradle -p android-ai-scanner clean :app:assembleDebug --no-build-cache
