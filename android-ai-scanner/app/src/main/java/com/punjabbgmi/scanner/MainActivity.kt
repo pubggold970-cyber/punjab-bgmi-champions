@@ -74,6 +74,8 @@ class MainActivity : Activity() {
     private lateinit var guestCommentaryPanel: TextView
     private lateinit var youtubeServerInput: EditText
     private lateinit var youtubeKeyInput: EditText
+    private lateinit var roomPrivacyButton: Button
+    private var roomPrivacyEnabled = true
     private val PBO_BACKUP_CREATE_REQUEST = 703
     private val PBO_BACKUP_RESTORE_REQUEST = 704
     private var autoCaptureRequestLaunched = false
@@ -196,16 +198,26 @@ class MainActivity : Activity() {
             text = "START YOUTUBE LIVE · GAME + FACE + MIC"
             setOnClickListener { startYouTubeLive() }
         }
+        roomPrivacyButton = Button(this).apply {
+            text = "SHOW GAME · ROOM PRIVACY ON"
+            setOnClickListener {
+                roomPrivacyEnabled = !roomPrivacyEnabled
+                val privacyIntent = Intent(this@MainActivity, YouTubeLiveService::class.java).apply {
+                    action = YouTubeLiveService.ACTION_SET_ROOM_PRIVACY
+                    putExtra(YouTubeLiveService.EXTRA_PRIVACY_ENABLED, roomPrivacyEnabled)
+                }
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(privacyIntent) else startService(privacyIntent)
+                text = if (roomPrivacyEnabled) "SHOW GAME · ROOM PRIVACY ON" else "HIDE GAME · ROOM PRIVACY OFF"
+                status.text = if (roomPrivacyEnabled) "ROOM PRIVACY ON · BGMI video hidden from YouTube." else "ROOM PRIVACY OFF · BGMI video visible on YouTube."
+            }
+        }
         val stopYouTubeLive = Button(this).apply {
             text = "END YOUTUBE LIVE"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, YouTubeLiveService::class.java).setAction(YouTubeLiveService.ACTION_STOP))
-                status.text = "YouTube Live stopped. Restarting BGMI OCR permission…"
-                window.decorView.postDelayed({
-                    autoCaptureRequestLaunched = false
-                    val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                    requestScreenCapture(manager)
-                }, 1200L)
+                roomPrivacyEnabled = true
+                roomPrivacyButton.text = "SHOW GAME · ROOM PRIVACY ON"
+                status.text = "YouTube Live stopped. BGMI OCR capture remains active."
             }
         }
         guestCommentaryPanel = panel("Guest Commentary is not connected.")
@@ -357,10 +369,11 @@ class MainActivity : Activity() {
         layout.addView(hideOverlay)
         layout.addView(stopFaceCamera)
         layout.addView(label("DIRECT YOUTUBE LIVE · RTMPS", 14f, 0xFFF3C45B.toInt()))
-        layout.addView(label("NOTE: Live streaming uses a fresh Android screen-capture session. Automatic OCR scanning pauses during the stream and is requested again after End Live.", 12f))
+        layout.addView(label("YouTube Live shares the existing OCR capture session. ROOM PRIVACY hides only BGMI video; leaderboard and audio stay active.", 12f))
         layout.addView(youtubeServerInput)
         layout.addView(youtubeKeyInput)
         layout.addView(startYouTubeLive)
+        layout.addView(roomPrivacyButton)
         layout.addView(stopYouTubeLive)
         layout.addView(label("GUEST COMMENTARY", 14f, 0xFFF3C45B.toInt()))
         layout.addView(createGuestInvite)
@@ -931,13 +944,16 @@ class MainActivity : Activity() {
     }
 
     private fun launchYouTubeScreenCapture() {
-        // Android 14+ permits only one MediaProjection session per consent token.
-        // Stop OCR capture before requesting the dedicated live projection.
-        stopService(Intent(this, CaptureService::class.java))
-        autoCaptureRequestLaunched = true
-        status.text = "Approve Android screen sharing to start the YouTube stream."
-        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        startActivityForResult(manager.createScreenCaptureIntent(), youtubeLiveRequestCode)
+        // Reuse the already-running CaptureService MediaProjection. It fans out
+        // the same frames to OCR and the YouTube encoder; never request a second session.
+        roomPrivacyEnabled = true
+        if (::roomPrivacyButton.isInitialized) roomPrivacyButton.text = "SHOW GAME · ROOM PRIVACY ON"
+        val liveIntent = Intent(this, YouTubeLiveService::class.java).apply {
+            action = YouTubeLiveService.ACTION_START
+            putExtra(YouTubeLiveService.EXTRA_RTMP_URL, pendingLiveUrl)
+        }
+        status.text = "Starting YouTube Live with ROOM PRIVACY ON. BGMI video stays hidden until SHOW GAME."
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(liveIntent) else startService(liveIntent)
     }
 
     @Deprecated("Legacy permission callback")
