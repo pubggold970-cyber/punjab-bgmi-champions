@@ -39,6 +39,7 @@ class CaptureService : Service() {
     private var display: VirtualDisplay? = null
     private var frameCount = 0L
     private var lastOcrAt = 0L
+    private var lastLiveFrameAt = 0L
     private var lastEnhancedRetryAt = 0L
     private var lastRecognizedText = ""
     private val ocrBusy = AtomicBoolean(false)
@@ -145,6 +146,9 @@ class CaptureService : Service() {
 
     private fun publishLiveFrame(bitmap: Bitmap) {
         val listener = liveFrameListener ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastLiveFrameAt < LIVE_FRAME_INTERVAL_MS) return
+        lastLiveFrameAt = now
         try {
             val scaled = Bitmap.createScaledBitmap(bitmap, LIVE_WIDTH, LIVE_HEIGHT, true)
             try {
@@ -320,6 +324,7 @@ class CaptureService : Service() {
         private const val OCR_INTERVAL_MS = 900L
         const val LIVE_WIDTH = 854
         const val LIVE_HEIGHT = 480
+        private const val LIVE_FRAME_INTERVAL_MS = 66L
         private const val ENHANCED_RETRY_INTERVAL_MS = 2500L
         private const val MAX_OCR_CHARS = 1200
         private const val TAG = "PunjabBGMI-OCR"
