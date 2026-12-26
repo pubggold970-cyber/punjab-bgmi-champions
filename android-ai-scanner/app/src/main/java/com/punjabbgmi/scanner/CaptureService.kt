@@ -310,6 +310,7 @@ class CaptureService : Service() {
         stopService(Intent(this, LiveOverlayService::class.java))
         liveFrameListener = null
         reader?.setOnImageAvailableListener(null, null)
+        frameHandler.removeCallbacksAndMessages(null)
         frameThread.quitSafely()
         display?.release()
         reader?.close()
