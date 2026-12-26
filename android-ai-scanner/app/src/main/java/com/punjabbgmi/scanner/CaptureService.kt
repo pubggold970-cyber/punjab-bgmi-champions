@@ -78,6 +78,11 @@ class CaptureService : Service() {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            tearDownCapture("Screen capture stopped by host")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         createChannel()
         startForeground(NOTIFICATION_ID, notification("BGMI screen capture is starting"))
         val code = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
@@ -447,6 +452,7 @@ class CaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder = localBinder
 
     companion object {
+        const val ACTION_STOP = "com.punjabbgmi.scanner.CAPTURE_STOP"
         const val EXTRA_RESULT_CODE = "capture_result_code"
         const val EXTRA_RESULT_DATA = "capture_result_data"
         const val ACTION_OCR_TEXT = "com.punjabbgmi.scanner.OCR_TEXT"
