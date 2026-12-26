@@ -40,21 +40,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -q 'applicationId = "com.punjabbgmi.pbo.stable"' android-ai-scanner/app/build.gradle.kts
-          grep -q 'versionCode = 21' android-ai-scanner/app/build.gradle.kts
-          grep -q 'versionName = "0.6.0"' android-ai-scanner/app/build.gradle.kts
-          grep -q 'BufferVideoSource(BufferVideoSource.Format.ARGB' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
-          grep -q 'setLiveFrameListener' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
-          grep -q 'ACTION_SET_ROOM_PRIVACY' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/MainActivity.kt
-          grep -q 'if (roomPrivacyEnabled) videoSource?.setBuffer(privateFrame)' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
-          ! grep -q 'ScreenSource' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
-          grep -q 'AudioPlaybackCaptureConfiguration.Builder' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
-          grep -q 'setGameAudioListener' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
-          grep -q 'PboGameAudioBridge.submitPcm16' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
-          grep -q 'setGamePcm16' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
-          grep -q 'MAX_QUEUED_PCM_BYTES = 48 \\* 1024' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
-          grep -q 'MIC_GAIN = 50' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
-          grep -q 'GAME_GAIN = 25' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
-          grep -q 'GUEST_GAIN = 25' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
+          grep -Fq 'applicationId = "com.punjabbgmi.pbo.stable"' android-ai-scanner/app/build.gradle.kts
+          grep -Fq 'versionCode = 21' android-ai-scanner/app/build.gradle.kts
+          grep -Fq 'versionName = "0.6.0"' android-ai-scanner/app/build.gradle.kts
+          grep -Fq 'BufferVideoSource(BufferVideoSource.Format.ARGB' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
+          grep -Fq 'setLiveFrameListener' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
+          grep -Fq 'ACTION_SET_ROOM_PRIVACY' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/MainActivity.kt
+          grep -Fq 'if (roomPrivacyEnabled) videoSource?.setBuffer(privateFrame)' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
+          ! grep -Fq 'ScreenSource' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
+          grep -Fq 'AudioPlaybackCaptureConfiguration.Builder' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
+          grep -Fq 'setGameAudioListener' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/CaptureService.kt
+          grep -Fq 'PboGameAudioBridge.submitPcm16' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/YouTubeLiveService.kt
+          grep -Fq 'setGamePcm16' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
+          grep -Fq 'MAX_QUEUED_PCM_BYTES = 48 * 1024' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
+          grep -Fq 'MIC_GAIN = 50' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
+          grep -Fq 'GAME_GAIN = 25' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
+          grep -Fq 'GUEST_GAIN = 25' android-ai-scanner/app/src/main/java/com/punjabbgmi/scanner/PboGuestMixAudioSource.kt
       - name: Compile only (no APK artifact is published)
         run: gradle -p android-ai-scanner clean :app:assembleDebug --no-build-cache
