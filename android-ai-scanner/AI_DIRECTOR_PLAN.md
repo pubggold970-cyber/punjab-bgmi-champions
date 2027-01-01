@@ -61,3 +61,9 @@ The existing leaderboard, kill totals, guest controls, and YouTube stream contro
 
 ## Validation boundary
 A source-code change or successful Android build does not prove correct YouTube output. Validate on the target phone with a private/unlisted test stream and at least two actual video feeds before enabling AUTO by default.
+
+
+## Phase 1 implementation note (feed registry groundwork)
+- Added `PboDirectorFeedRegistry`: a source is not selectable merely because it was registered; an adapter must report a decoded frame, and the frame timestamp must remain fresh.
+- Added unit coverage for no-frame sources, stale/future frames, disconnect/reconnect, out-of-order timestamps, and removal.
+- This is a contract/test layer only. It is not yet wired to MediaProjection frame callbacks, a remote observer ingest, or RootEncoder source switching. Until those adapters exist, the director must not advertise a second live gameplay feed.
