@@ -73,3 +73,10 @@ A source-code change or successful Android build does not prove correct YouTube 
 - Added `PboDirectorFeedBridge` to connect future decoded-frame callbacks to the registry and director lifecycle.
 - Added unit tests for registration-without-frames, decoded-frame eligibility, disconnect, and removal.
 - This bridge is intentionally adapter-neutral. It does not synthesize frame heartbeats and is not yet connected to `ScreenSource` or a remote observer decoder. The current RTMP service still has one MediaProjection screen source; there is no actual second spectator feed or encoder-side program switch yet.
+
+## Single-phone replay planning groundwork
+- Added `PboReplayWindowPlanner` for confirmed, recent, high-confidence OCR fight events from the existing host screen.
+- It plans a bounded pre-event/post-event highlight window, merges nearby fight events, de-duplicates event IDs, rejects stale/low-confidence/future events, and bounds pending work.
+- Added unit tests for window timing, event merging, duplicate/invalid events, one-time readiness, and queue bounds.
+- Important limitation: this is timeline planning only. It does not capture encoded frames, create a video clip, or play a replay. The current `ScreenSource` path has not yet been connected to a rolling frame buffer or replay playback source. Until that encoder/frame-buffer work and on-device validation are complete, PBO must remain live and must not claim a replay was shown.
+- In the no-second-phone configuration, AI Director can analyze only the current captured BGMI screen. It cannot switch to another team's independent perspective.
