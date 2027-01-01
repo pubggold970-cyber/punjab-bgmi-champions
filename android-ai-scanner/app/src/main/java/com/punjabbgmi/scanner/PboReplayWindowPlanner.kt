@@ -11,7 +11,8 @@ internal class PboReplayWindowPlanner(
     private val postRollMs: Long = 4_000L,
     private val mergeGapMs: Long = 2_000L,
     private val maxEventAgeMs: Long = 6_000L,
-    private val maxPendingWindows: Int = 4
+    private val maxPendingWindows: Int = 4,
+    private val maxRememberedEventIds: Int = 512
 ) {
     data class ReplayWindow(
         val startAtMs: Long,
@@ -29,6 +30,7 @@ internal class PboReplayWindowPlanner(
         require(mergeGapMs >= 0L)
         require(maxEventAgeMs > 0L)
         require(maxPendingWindows > 0)
+        require(maxRememberedEventIds > 0)
     }
 
     /** Accepts only recent, high-confidence events; duplicate IDs are ignored. */
@@ -38,6 +40,9 @@ internal class PboReplayWindowPlanner(
         if (event.occurredAtMs <= 0L || event.occurredAtMs > nowMs) return false
         if (nowMs - event.occurredAtMs > maxEventAgeMs) return false
         if (!seenEventIds.add(event.eventId)) return false
+        while (seenEventIds.size > maxRememberedEventIds) {
+            seenEventIds.remove(seenEventIds.first())
+        }
 
         val label = buildString {
             append(event.kind.name.lowercase())
@@ -51,23 +56,29 @@ internal class PboReplayWindowPlanner(
             labels = listOf(label)
         )
 
-        val mergeIndex = pending.indexOfFirst { existing ->
-            incoming.startAtMs <= existing.endAtMs + mergeGapMs &&
-                incoming.endAtMs >= existing.startAtMs - mergeGapMs
-        }
-        if (mergeIndex >= 0) {
-            val old = pending[mergeIndex]
-            pending[mergeIndex] = old.copy(
-                startAtMs = minOf(old.startAtMs, incoming.startAtMs),
-                endAtMs = maxOf(old.endAtMs, incoming.endAtMs),
-                eventIds = old.eventIds + incoming.eventIds,
-                labels = old.labels + incoming.labels
-            )
-        } else {
-            if (pending.size >= maxPendingWindows) pending.removeAt(0)
-            pending += incoming
-            pending.sortBy { it.startAtMs }
-        }
+        var merged = incoming
+        var didMerge: Boolean
+        do {
+            didMerge = false
+            val matchIndex = pending.indexOfFirst { existing ->
+                merged.startAtMs <= existing.endAtMs + mergeGapMs &&
+                    merged.endAtMs >= existing.startAtMs - mergeGapMs
+            }
+            if (matchIndex >= 0) {
+                val existing = pending.removeAt(matchIndex)
+                merged = merged.copy(
+                    startAtMs = minOf(merged.startAtMs, existing.startAtMs),
+                    endAtMs = maxOf(merged.endAtMs, existing.endAtMs),
+                    eventIds = existing.eventIds + merged.eventIds,
+                    labels = existing.labels + merged.labels
+                )
+                didMerge = true
+            }
+        } while (didMerge)
+
+        if (pending.size >= maxPendingWindows) pending.removeAt(0)
+        pending += merged
+        pending.sortBy { it.startAtMs }
         return true
     }
 
