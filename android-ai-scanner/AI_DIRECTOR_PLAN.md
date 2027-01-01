@@ -67,3 +67,9 @@ A source-code change or successful Android build does not prove correct YouTube 
 - Added `PboDirectorFeedRegistry`: a source is not selectable merely because it was registered; an adapter must report a decoded frame, and the frame timestamp must remain fresh.
 - Added unit coverage for no-frame sources, stale/future frames, disconnect/reconnect, out-of-order timestamps, and removal.
 - This is a contract/test layer only. It is not yet wired to MediaProjection frame callbacks, a remote observer ingest, or RootEncoder source switching. Until those adapters exist, the director must not advertise a second live gameplay feed.
+
+
+## Phase 1 bridge implementation note
+- Added `PboDirectorFeedBridge` to connect future decoded-frame callbacks to the registry and director lifecycle.
+- Added unit tests for registration-without-frames, decoded-frame eligibility, disconnect, and removal.
+- This bridge is intentionally adapter-neutral. It does not synthesize frame heartbeats and is not yet connected to `ScreenSource` or a remote observer decoder. The current RTMP service still has one MediaProjection screen source; there is no actual second spectator feed or encoder-side program switch yet.
