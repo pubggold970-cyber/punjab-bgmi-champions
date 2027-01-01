@@ -53,4 +53,6 @@ dependencies {
     implementation("com.github.pedroSG94.RootEncoder:library:2.8.1")
     // Native PBO host connection to the same LiveKit rooms used by guest-commentary.html.
     implementation("io.livekit:livekit-android:2.32.0")
+
+    testImplementation("junit:junit:4.13.2")
 }
